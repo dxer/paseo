@@ -1,19 +1,33 @@
 import { expect, type Page } from "@playwright/test";
+import { connectAsOwner } from "./host-owner";
+import { runBuiltCli, type IsolatedHostDaemon } from "./isolated-host-daemon";
 
 function accessControlSwitch(page: Page) {
-  return page.getByRole("switch", { name: "Enable access control" });
+  return page.getByRole("switch", { name: "Access control" });
 }
 
 export async function expectAccessControl(page: Page, state: "on" | "off"): Promise<void> {
   await expect(accessControlSwitch(page)).toBeChecked({ checked: state === "on" });
 }
 
-/** Closes the old relay route for good. The row that offers it goes with it. */
+/** The page opens by saying what a new device needs to connect. */
+export async function expectSignInStatus(page: Page, status: string): Promise<void> {
+  await expect(page.getByTestId("sign-in-status").getByText(status, { exact: true })).toBeVisible();
+}
+
+function relayInvitesButton(page: Page) {
+  return page.getByRole("button", { name: "Require invites over relay" });
+}
+
+/** Closes the old relay route for good. The callout that offers it goes with it. */
 export async function requireInvitesOverRelay(page: Page): Promise<void> {
-  const upgrade = page.getByTestId("devices-relay-upgrade-row");
-  await upgrade.getByRole("button", { name: "Require invites over relay" }).click();
+  await relayInvitesButton(page).click();
   await page.getByTestId("require-relay-invites-confirm").click();
-  await expect(upgrade).toHaveCount(0);
+  await expectNoRelayInvitesOffer(page);
+}
+
+export async function expectNoRelayInvitesOffer(page: Page): Promise<void> {
+  await expect(relayInvitesButton(page)).toHaveCount(0);
 }
 
 /** The browser is on its account card, and no list of live sessions repeats it. */
@@ -39,7 +53,7 @@ export async function setHostPassword(page: Page, password: string): Promise<voi
   await page.getByTestId("daemon-password-confirm-input").fill(password);
   await page.getByTestId("daemon-password-submit-button").click();
   await expect(page.getByTestId("daemon-password-sheet")).toHaveCount(0);
-  await expect(page.getByTestId("devices-password-row")).toContainText("Set");
+  await expectHostPassword(page, "On");
 }
 
 export async function removeHostPassword(page: Page, currentPassword: string): Promise<void> {
@@ -48,7 +62,7 @@ export async function removeHostPassword(page: Page, currentPassword: string): P
   await page.getByTestId("daemon-password-current-input").fill(currentPassword);
   await page.getByTestId("daemon-password-submit-button").click();
   await expect(page.getByTestId("daemon-password-sheet")).toHaveCount(0);
-  await expect(page.getByTestId("devices-password-row")).toContainText("Not set");
+  await expectHostPassword(page, "Off");
 }
 
 export async function disableAccessControl(page: Page): Promise<void> {
@@ -62,7 +76,55 @@ export async function disableAccessControl(page: Page): Promise<void> {
 }
 
 export async function enableAccessControl(page: Page): Promise<void> {
-  await accessControlSwitch(page).click();
+  await openEnableAccessControl(page);
   await page.getByTestId("enable-access-control-confirm").click();
+  await expectNoEnableConfirmation(page);
+}
+
+/** `paseo access <command>`, run on the host machine while the app is open somewhere else. */
+export async function changeAccessFromHostCli(
+  daemon: IsolatedHostDaemon,
+  command: "enable" | "disable" | "require-relay-invites",
+): Promise<void> {
+  await runBuiltCli(["access", command, "--home", daemon.paseoHome]);
+}
+
+/** Another of the owner's devices sets the host password, or removes it with `null`. */
+export async function setHostPasswordFromAnotherDevice(
+  daemon: IsolatedHostDaemon,
+  password: string | null,
+): Promise<void> {
+  const device = await connectAsOwner(daemon, "cid_e2e_other_device");
+  try {
+    await device.setDaemonPassword({ password });
+  } finally {
+    await device.close();
+  }
+}
+
+export async function expectHostPassword(page: Page, state: "On" | "Off"): Promise<void> {
+  await expect(page.getByTestId("devices-password-row")).toContainText(state);
+}
+
+/** The confirmation that turns access control on, which warns that old relay links will close. */
+export async function openEnableAccessControl(page: Page): Promise<void> {
+  await accessControlSwitch(page).click();
+  await expect(page.getByTestId("enable-access-control-sheet")).toBeVisible();
+}
+
+export async function cancelEnableAccessControl(page: Page): Promise<void> {
+  await page.getByTestId("enable-access-control-cancel").click();
+  await expectNoEnableConfirmation(page);
+}
+
+export async function expectNoEnableConfirmation(page: Page): Promise<void> {
   await expect(page.getByTestId("enable-access-control-sheet")).toHaveCount(0);
+}
+
+export async function expectRelayLatchWarning(page: Page): Promise<void> {
+  await expect(page.getByTestId("relay-latch-warning")).toBeVisible();
+}
+
+export async function expectNoRelayLatchWarning(page: Page): Promise<void> {
+  await expect(page.getByTestId("relay-latch-warning")).toHaveCount(0);
 }
