@@ -189,19 +189,7 @@ const SHORTCUT_SECTIONS: readonly ShortcutSectionDefinition[] = [
         actionId: "paseo/message-input.mode-cycle",
         labelKey: "settings.shortcuts.help.cycleAgentMode",
       },
-      {
-        actionId: "paseo/message-input.voice-toggle",
-        labelKey: "settings.shortcuts.help.toggleVoiceMode",
-      },
-      {
-        actionId: "paseo/message-input.dictation-toggle",
-        labelKey: "settings.shortcuts.help.startStopDictation",
-      },
       { actionId: "paseo/agent.interrupt", labelKey: "settings.shortcuts.help.interruptAgent" },
-      {
-        actionId: "paseo/message-input.voice-mute-toggle",
-        labelKey: "settings.shortcuts.help.muteUnmuteVoiceMode",
-      },
     ],
   },
 ];

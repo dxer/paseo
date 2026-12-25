@@ -393,12 +393,6 @@ describe("keyboard-shortcuts", () => {
       action: "paseo/sidebar.toggle.both",
     },
     {
-      name: "routes Mod+D to message-input action outside terminal",
-      event: { key: "d", code: "KeyD", metaKey: true },
-      context: { isMac: true, focusScope: "message-input" },
-      action: "paseo/message-input.dictation-toggle",
-    },
-    {
       name: "toggles the model picker from the composer",
       event: { key: "/", code: "Slash", metaKey: true },
       context: { isMac: true, focusScope: "message-input" },
@@ -421,12 +415,6 @@ describe("keyboard-shortcuts", () => {
       event: { key: "Tab", code: "Tab", shiftKey: true },
       context: { focusScope: "message-input" },
       action: "paseo/message-input.mode-cycle",
-    },
-    {
-      name: "routes space to voice mute toggle outside editable scopes",
-      event: { key: " ", code: "Space" },
-      context: { focusScope: "other" },
-      action: "paseo/message-input.voice-mute-toggle",
     },
     {
       name: "routes Escape to agent interrupt outside terminal focus",
@@ -1189,8 +1177,6 @@ describe("shortcut sections", () => {
     ];
     const listed = new Set(platforms.flatMap(listedRowIds));
     const bound = new Set(effectiveBindings().map((binding) => binding.actionId));
-    // Confirming dictation reuses Enter while dictating; it is not a shortcut to rebind.
-    bound.delete("paseo/message-input.dictation-confirm");
 
     expect([...bound].filter((actionId) => !listed.has(actionId))).toEqual([]);
   });

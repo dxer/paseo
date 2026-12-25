@@ -633,6 +633,7 @@ export function createSpeechService(
       }
 
       if (
+        snapshot.voiceFeature.enabled &&
         missingLocalModelIds.length > 0 &&
         !backgroundDownloadInProgress &&
         !backgroundDownloadError

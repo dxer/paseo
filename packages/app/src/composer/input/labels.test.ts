@@ -3,8 +3,6 @@ import {
   resolveSendTooltipLabel,
   resolveSubmitAccessibilityHint,
   resolveSubmitAccessibilityLabel,
-  resolveVoiceAccessibilityLabel,
-  resolveVoiceTooltipText,
 } from "./labels";
 
 const translations: Record<string, string> = {
@@ -17,13 +15,6 @@ const translations: Record<string, string> = {
   "composer.input.longPressToSendNow": "Long press to send now",
   "composer.input.queue": "Queue",
   "composer.input.send": "Send",
-  "composer.voice.unmuteVoiceMode": "Unmute Voice mode",
-  "composer.voice.muteVoiceMode": "Mute Voice mode",
-  "composer.voice.stopDictation": "Stop dictation",
-  "composer.voice.startDictation": "Start dictation",
-  "composer.voice.unmuteVoice": "Unmute voice",
-  "composer.voice.muteVoice": "Mute voice",
-  "composer.voice.dictation": "Dictation",
 };
 
 const t = ((key: string) => translations[key] ?? key) as never;
@@ -126,49 +117,7 @@ describe("composer input labels", () => {
     ).toBe("Run now");
   });
 
-  it("resolves voice labels from translations", () => {
-    expect(
-      resolveVoiceAccessibilityLabel({
-        isRealtimeVoiceForCurrentAgent: true,
-        isMuted: true,
-        isDictating: false,
-        t,
-      }),
-    ).toBe("Unmute Voice mode");
-    expect(
-      resolveVoiceAccessibilityLabel({
-        isRealtimeVoiceForCurrentAgent: true,
-        isMuted: false,
-        isDictating: false,
-        t,
-      }),
-    ).toBe("Mute Voice mode");
-    expect(
-      resolveVoiceAccessibilityLabel({
-        isRealtimeVoiceForCurrentAgent: false,
-        isMuted: false,
-        isDictating: true,
-        t,
-      }),
-    ).toBe("Stop dictation");
-    expect(
-      resolveVoiceAccessibilityLabel({
-        isRealtimeVoiceForCurrentAgent: false,
-        isMuted: false,
-        isDictating: false,
-        t,
-      }),
-    ).toBe("Start dictation");
-  });
-
   it("resolves tooltip labels from translations", () => {
-    expect(
-      resolveVoiceTooltipText({
-        isRealtimeVoiceForCurrentAgent: false,
-        isMuted: false,
-        t,
-      }),
-    ).toBe("Dictation");
     expect(
       resolveSendTooltipLabel({
         submitButtonAccessibilityLabel: undefined,

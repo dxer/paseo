@@ -13,10 +13,9 @@
 export type ComposerInputMode = "chat" | "message" | "terminal";
 
 export interface ComposerInputModePresentation {
-  /** Attachments, dictation/voice, slash-and-@ autocomplete, and the model/mode
-   * chips are all chat-agent affordances. A terminal prompt becomes argv. */
+  /** Attachments, slash-and-@ autocomplete, and the model/mode chips are all
+   * chat-agent affordances. A terminal prompt becomes argv. */
   showAttachments: boolean;
-  showVoice: boolean;
   showAutocomplete: boolean;
   showAgentControls: boolean;
   /** The context window and cost meter beside Send. */
@@ -33,7 +32,6 @@ export interface ComposerInputModePresentation {
 const PRESENTATION_BY_MODE: Record<ComposerInputMode, ComposerInputModePresentation> = {
   chat: {
     showAttachments: true,
-    showVoice: true,
     showAutocomplete: true,
     showAgentControls: true,
     showUsage: true,
@@ -43,7 +41,6 @@ const PRESENTATION_BY_MODE: Record<ComposerInputMode, ComposerInputModePresentat
   },
   message: {
     showAttachments: false,
-    showVoice: false,
     showAutocomplete: false,
     showAgentControls: false,
     showUsage: false,
@@ -53,7 +50,6 @@ const PRESENTATION_BY_MODE: Record<ComposerInputMode, ComposerInputModePresentat
   },
   terminal: {
     showAttachments: false,
-    showVoice: false,
     showAutocomplete: false,
     showAgentControls: false,
     showUsage: false,

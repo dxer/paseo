@@ -2066,10 +2066,10 @@ describe("DaemonConfigStore speech settings", () => {
     });
   });
 
-  test("keeps voice mode off until it is turned on", async () => {
+  test("keeps dictation and voice mode off until turned on", async () => {
     const { paseoHome, store } = createSpeechStore();
 
-    expect(store.get().features?.dictation.enabled).toBe(true);
+    expect(store.get().features?.dictation.enabled).toBe(false);
     expect(store.get().features?.voiceMode.enabled).toBe(false);
 
     const result = await store.patch({ features: { voiceMode: { enabled: true } } });

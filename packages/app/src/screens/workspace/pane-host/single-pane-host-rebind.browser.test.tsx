@@ -2,7 +2,6 @@ import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 import { PortalHost, PortalProvider } from "@gorhom/portal";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { PARENT_AGENT_ID_LABEL } from "@getpaseo/protocol/agent-labels";
-import type { SessionOutboundMessage } from "@getpaseo/protocol/messages";
 import { MutableDaemonConfigSchema } from "@getpaseo/protocol/messages";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React, { act, useLayoutEffect, type ReactNode } from "react";
@@ -10,7 +9,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { CommandCenterProvider } from "@/command-center/provider";
 import { agentComposer } from "@/composer/agent-composer";
@@ -339,118 +338,6 @@ function pasteFile(file: File) {
   composerTextbox().dispatchEvent(
     new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
   );
-}
-
-/**
- * Stands in for the microphone until the test ends: a silent stream the recorder can read,
- * handed out once `opened` settles.
- */
-function fakeMicrophone(opened: Promise<void> = Promise.resolve()) {
-  const context = new AudioContext();
-  const { stream } = context.createMediaStreamDestination();
-  const requested = createDeferred();
-  const tracks: MediaStreamTrack[] = [];
-  Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
-    configurable: true,
-    value: async () => {
-      requested.resolve();
-      await opened;
-      const opening = stream.clone();
-      tracks.push(...opening.getTracks());
-      return opening;
-    },
-  });
-  onTestFinished(async () => {
-    Reflect.deleteProperty(navigator.mediaDevices, "getUserMedia");
-    await context.close();
-  });
-  const trackStates = () => tracks.map((track) => track.readyState);
-  return { requested: requested.promise, trackStates };
-}
-
-/** A daemon that takes dictated audio and never gets round to the transcript. */
-function fakeDictationDaemon() {
-  const listeners = new Set<(message: SessionOutboundMessage) => void>();
-  const chunkStreams: string[] = [];
-  const finishing: string[] = [];
-  const started: string[] = [];
-  const cancelled: string[] = [];
-  const answers: Partial<DaemonClient> = {
-    subscribeRawMessages: (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    startDictationStream: async (dictationId) => {
-      started.push(dictationId);
-    },
-    sendDictationStreamChunk: (dictationId, seq) => {
-      chunkStreams.push(dictationId);
-      queueMicrotask(() => {
-        for (const listener of listeners) {
-          listener({ type: "dictation_stream_ack", payload: { dictationId, ackSeq: seq } });
-        }
-      });
-    },
-    finishDictationStream: (dictationId) => {
-      finishing.push(dictationId);
-      return new Promise(() => {});
-    },
-    cancelDictationStream: (dictationId) => {
-      cancelled.push(dictationId);
-    },
-  };
-  return { answers, started, chunkStreams, finishing, cancelled };
-}
-
-/**
- * A recorder whose last audio arrives when the test says. Its bytes are not WAV, so dictation asks
- * the browser to decode them, and the answer is the test's to give. Stands in until the test ends.
- */
-function fakeRecorder() {
-  const { createMediaStreamSource, decodeAudioData } = AudioContext.prototype;
-  const realRecorder = window.MediaRecorder;
-  const decodeRequested = createDeferred();
-  const decoded = createDeferred<AudioBuffer>();
-  const recordings: HeldRecorder[] = [];
-
-  class HeldRecorder extends EventTarget {
-    readonly mimeType = "audio/wav";
-    state = "inactive";
-    ondataavailable: ((event: { data: Blob }) => void) | null = null;
-    start() {
-      this.state = "recording";
-      recordings.push(this);
-    }
-    stop() {
-      this.state = "inactive";
-    }
-  }
-
-  // Without a stream source, dictation records through MediaRecorder.
-  AudioContext.prototype.createMediaStreamSource = () => {
-    throw new Error("No stream source");
-  };
-  AudioContext.prototype.decodeAudioData = () => {
-    decodeRequested.resolve();
-    return decoded.promise;
-  };
-  Object.defineProperty(window, "MediaRecorder", { configurable: true, value: HeldRecorder });
-  onTestFinished(() => {
-    Object.assign(AudioContext.prototype, { createMediaStreamSource, decodeAudioData });
-    Object.defineProperty(window, "MediaRecorder", { configurable: true, value: realRecorder });
-  });
-
-  return {
-    async handOver() {
-      const [recording] = recordings;
-      recording.ondataavailable?.({ data: new Blob(["compressed audio"]) });
-      recording.dispatchEvent(new Event("stop"));
-      await decodeRequested.promise;
-      // One second of silence. Dictation passes it on in microtasks, all done by the next frame.
-      decoded.resolve(new AudioBuffer({ length: 16_000, sampleRate: 16_000 }));
-      await nextFrames();
-    },
-  };
 }
 
 /** A daemon with one saved profile, for the first of its models. */
@@ -824,60 +711,6 @@ describe("a pane host that takes the next workspace in place", () => {
     await expect.poll(() => onScreen("agent-not-found")).toBe(true);
 
     await expect(firstFrameOfSwitch(B, () => onScreen("agent-not-found"))).resolves.toBe(false);
-  });
-
-  it("cancels the dictation of the agent it leaves", async () => {
-    fakeMicrophone();
-    const recorder = fakeRecorder();
-    const daemon = fakeDictationDaemon();
-    await connect(daemon.answers);
-    await switchTo(A);
-    await userEvent.click(page.getByRole("button", { name: "Start dictation" }));
-    await expect.poll(() => daemon.started).toHaveLength(1);
-
-    // The reset runs before the first paint, so look once the switch has flushed.
-    await showAgent(B);
-    expect(page.getByRole("button", { name: "Cancel dictation" }).query()).toBeNull();
-
-    await expect.poll(() => daemon.cancelled).toEqual(daemon.started);
-    // The stream is cancelled, and the recorder's last audio must not open another.
-    await recorder.handOver();
-    expect(daemon.started).toHaveLength(1);
-  });
-
-  it("drops a recording still opening for the agent it leaves", async () => {
-    const opened = createDeferred();
-    const microphone = fakeMicrophone(opened.promise);
-    const daemon = fakeDictationDaemon();
-    await connect(daemon.answers);
-    await switchTo(A);
-    await userEvent.click(page.getByRole("button", { name: "Start dictation" }));
-    await microphone.requested;
-
-    await showAgent(B);
-    await act(async () => opened.resolve());
-
-    // Startup has run through once it has let go of the microphone it was given.
-    await expect.poll(microphone.trackStates).toEqual(["ended"]);
-
-    expect(page.getByRole("button", { name: "Cancel dictation" }).query()).toBeNull();
-    expect(daemon.started).toEqual([]);
-  });
-
-  it("dictates to the next agent while the last one's transcript is still on its way", async () => {
-    fakeMicrophone();
-    const daemon = fakeDictationDaemon();
-    await connect(daemon.answers);
-    await switchTo(A);
-    await userEvent.click(page.getByRole("button", { name: "Start dictation" }));
-    await expect.poll(() => daemon.chunkStreams, { timeout: 5_000 }).not.toHaveLength(0);
-    await userEvent.click(page.getByRole("button", { name: "Insert transcription", exact: true }));
-    await expect.poll(() => daemon.finishing).toHaveLength(1);
-
-    await showAgent(B);
-    await userEvent.click(page.getByRole("button", { name: "Start dictation" }));
-
-    await expect.element(page.getByRole("button", { name: "Cancel dictation" })).toBeVisible();
   });
 
   it("keeps a recalled message to the agent it was recalled for", async () => {

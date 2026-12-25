@@ -1,9 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
-  applyDictationTranscript,
-  computeCanStartDictation,
   type MessageInputEnterContext,
-  type MessageInputKeyboardActionKind,
   resolveActiveSendBehavior,
   resolveComposerSubmitBehavior,
   resolveComposerSurfacePresentation,
@@ -18,61 +15,17 @@ import {
   runAlternateSendAction,
   runDefaultSendAction,
   runMessageInputKeyboardAction,
-  stopRealtimeVoice,
 } from "./state";
 
-const connected = { isConnected: true } as never;
-const disconnected = { isConnected: false } as never;
-
-function createDictationKeyboard({
-  startsRecording,
-  emptyResult = false,
-}: {
-  startsRecording: boolean;
-  emptyResult?: boolean;
-}) {
-  let isRecording = false;
-  const actions: string[] = [];
-
-  return {
-    actions,
-    press: (action: MessageInputKeyboardActionKind) =>
-      runMessageInputKeyboardAction(action, {
-        discardEmptyResult: emptyResult
-          ? () => {
-              actions.push("discard");
-            }
-          : null,
-        focusInput: () => undefined,
-        isDictationRecording: () => isRecording,
-        markTranscriptForSend: () => actions.push("send transcript"),
-        startDictation: () => {
-          actions.push("start");
-          isRecording = startsRecording;
-        },
-        confirmDictation: () => {
-          actions.push("confirm");
-          isRecording = false;
-        },
-        cancelDictation: () => undefined,
-        toggleRealtimeVoice: () => {
-          actions.push("voice");
-        },
-        isRealtimeVoiceActive: false,
-        toggleRealtimeVoiceMute: () => undefined,
-      }),
-  };
-}
-
 describe("composer surface presentation", () => {
-  it("shows only the input when no voice overlay is active", () => {
+  it("shows only the input when no overlay is active", () => {
     expect(resolveComposerSurfacePresentation(false)).toEqual({
       input: { opacity: 1, pointerEvents: "auto" },
       overlay: { opacity: 0, pointerEvents: "none" },
     });
   });
 
-  it("shows only the voice overlay while voice UI is active", () => {
+  it("shows only the overlay while overlay UI is active", () => {
     expect(resolveComposerSurfacePresentation(true)).toEqual({
       input: { opacity: 0, pointerEvents: "none" },
       overlay: { opacity: 1, pointerEvents: "auto" },
@@ -80,166 +33,17 @@ describe("composer surface presentation", () => {
   });
 });
 
-describe("computeCanStartDictation", () => {
-  it("returns false when socket is disconnected", () => {
+describe("message input keyboard actions", () => {
+  it("focuses the input for the focus action", () => {
+    let focused = false;
     expect(
-      computeCanStartDictation({
-        client: disconnected,
-        isReadyForDictation: true,
-        disabled: false,
-        dictationUnavailableMessage: null,
-      }),
-    ).toBe(false);
-  });
-
-  it("returns false when isReadyForDictation is explicitly false", () => {
-    expect(
-      computeCanStartDictation({
-        client: connected,
-        isReadyForDictation: false,
-        disabled: false,
-        dictationUnavailableMessage: null,
-      }),
-    ).toBe(false);
-  });
-
-  it("returns true when connected and ready", () => {
-    expect(
-      computeCanStartDictation({
-        client: connected,
-        isReadyForDictation: true,
-        disabled: false,
-        dictationUnavailableMessage: null,
+      runMessageInputKeyboardAction("focus", {
+        focusInput: () => {
+          focused = true;
+        },
       }),
     ).toBe(true);
-  });
-
-  it("falls back to socket connected state when isReadyForDictation is undefined", () => {
-    expect(
-      computeCanStartDictation({
-        client: connected,
-        isReadyForDictation: undefined,
-        disabled: false,
-        dictationUnavailableMessage: null,
-      }),
-    ).toBe(true);
-
-    expect(
-      computeCanStartDictation({
-        client: disconnected,
-        isReadyForDictation: undefined,
-        disabled: false,
-        dictationUnavailableMessage: null,
-      }),
-    ).toBe(false);
-  });
-
-  it("returns false when the input is disabled", () => {
-    expect(
-      computeCanStartDictation({
-        client: connected,
-        isReadyForDictation: true,
-        disabled: true,
-        dictationUnavailableMessage: null,
-      }),
-    ).toBe(false);
-  });
-
-  it("returns false when a dictation unavailable message is present", () => {
-    expect(
-      computeCanStartDictation({
-        client: connected,
-        isReadyForDictation: true,
-        disabled: false,
-        dictationUnavailableMessage: "Microphone unavailable",
-      }),
-    ).toBe(false);
-  });
-
-  it("returns false when client is null", () => {
-    expect(
-      computeCanStartDictation({
-        client: null,
-        isReadyForDictation: true,
-        disabled: false,
-        dictationUnavailableMessage: null,
-      }),
-    ).toBe(false);
-  });
-});
-
-describe("dictation keyboard behavior", () => {
-  it("keeps voice and recording shortcuts from replacing an empty result", () => {
-    const keyboard = createDictationKeyboard({ startsRecording: true, emptyResult: true });
-    expect(keyboard.press("voice-toggle")).toBe(true);
-    expect(keyboard.press("dictation-toggle")).toBe(true);
-    expect(keyboard.press("dictation-confirm")).toBe(false);
-    expect(keyboard.actions).toEqual([]);
-    expect(keyboard.press("dictation-cancel")).toBe(true);
-    expect(keyboard.actions).toEqual(["discard"]);
-  });
-
-  it("starts dictation again after the previous dictation finishes", () => {
-    const keyboard = createDictationKeyboard({ startsRecording: true });
-
-    keyboard.press("dictation-toggle");
-    keyboard.press("dictation-toggle");
-    keyboard.press("dictation-toggle");
-
-    expect(keyboard.actions).toEqual(["start", "send transcript", "confirm", "start"]);
-  });
-
-  it("can retry when starting dictation does not enter the recording state", () => {
-    const keyboard = createDictationKeyboard({ startsRecording: false });
-
-    keyboard.press("dictation-toggle");
-    keyboard.press("dictation-toggle");
-
-    expect(keyboard.actions).toEqual(["start", "start"]);
-  });
-});
-
-describe("dictation transcript behavior", () => {
-  it.each([false, true])(
-    "keeps a blocked transcript in the draft (running: %s)",
-    (isAgentRunning) => {
-      const actions: string[] = [];
-      applyDictationTranscript("spoken prompt", {
-        value: "typed context",
-        defaultSendBehavior: "queue",
-        isAgentRunning,
-        onQueue: () => actions.push("queue"),
-        onSubmit: () => actions.push("submit"),
-        replaceText: (text) => actions.push(text),
-        attachments: [],
-        cwd: "/repo",
-        autoSend: true,
-        isSubmitDisabled: true,
-      });
-      expect(actions).toEqual(["typed context spoken prompt"]);
-    },
-  );
-
-  it("publishes an auto-sent transcript to the composer before submitting it", () => {
-    const actions: string[] = [];
-
-    applyDictationTranscript("spoken prompt", {
-      value: "typed context",
-      defaultSendBehavior: "interrupt",
-      isAgentRunning: false,
-      onQueue: undefined,
-      replaceText: (text) => actions.push(`replace:${text}`),
-      onSubmit: (payload) => actions.push(`submit:${payload.text}`),
-      attachments: [],
-      cwd: "/repo",
-      autoSend: true,
-      isSubmitDisabled: false,
-    });
-
-    expect(actions).toEqual([
-      "replace:typed context spoken prompt",
-      "submit:typed context spoken prompt",
-    ]);
+    expect(focused).toBe(true);
   });
 });
 
@@ -581,48 +385,6 @@ describe("resolveMessageInputEnterAction", () => {
         expect(sendAction.calls).toEqual(["send"]);
       },
     );
-  });
-});
-
-describe("stopRealtimeVoice", () => {
-  it("keeps voice mode active when the running agent refuses cancellation", async () => {
-    const cancellationError = new Error("active run cancellation was not acknowledged");
-    const cancelAgent = vi.fn().mockRejectedValue(cancellationError);
-    const stopVoice = vi.fn().mockResolvedValue(undefined);
-
-    await expect(
-      stopRealtimeVoice({
-        voice: { stopVoice },
-        isRealtimeVoiceForCurrentAgent: true,
-        isAgentRunning: true,
-        client: { cancelAgent },
-        voiceAgentId: "agent-1",
-      }),
-    ).rejects.toBe(cancellationError);
-
-    expect(stopVoice).not.toHaveBeenCalled();
-  });
-
-  it("stops voice mode after the running agent acknowledges cancellation", async () => {
-    const calls: string[] = [];
-
-    await stopRealtimeVoice({
-      voice: {
-        stopVoice: async () => {
-          calls.push("stop voice");
-        },
-      },
-      isRealtimeVoiceForCurrentAgent: true,
-      isAgentRunning: true,
-      client: {
-        cancelAgent: async () => {
-          calls.push("cancel agent");
-        },
-      },
-      voiceAgentId: "agent-1",
-    });
-
-    expect(calls).toEqual(["cancel agent", "stop voice"]);
   });
 });
 

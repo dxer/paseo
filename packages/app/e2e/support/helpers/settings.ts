@@ -70,7 +70,6 @@ type HostSection =
   | "tools"
   | "projects"
   | "workspaces"
-  | "voice"
   | "usage"
   | "terminals"
   | "plugins"

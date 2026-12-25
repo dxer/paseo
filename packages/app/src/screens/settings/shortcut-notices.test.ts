@@ -18,6 +18,14 @@ function inboxHarness() {
     actionId: "plugin-inbox/answer",
     combo: "Enter",
   });
+  // A hidden colliding action with no Settings row, standing in for any core
+  // binding that reuses Enter without being listed.
+  core.actions.registerAction({ id: "hidden/enter-confirm", title: "Confirm hidden" });
+  core.keybindings.registerBinding({
+    id: "hidden/enter-confirm",
+    actionId: "hidden/enter-confirm",
+    combo: "Enter",
+  });
   const sections = buildShortcutSections({
     bindings: core.keybindings.getBindings(),
     platform: MAC,
@@ -55,7 +63,7 @@ describe("collision notices in Settings → Shortcuts", () => {
 
     expect(notice).toEqual({
       kind: "collision",
-      actionLabels: expect.arrayContaining(["Confirm dictation"]),
+      actionLabels: expect.arrayContaining(["Confirm hidden"]),
     });
     for (const [, each] of notices) {
       if (each.kind !== "collision") continue;

@@ -57,7 +57,6 @@ import {
   scrollDiffToEnd,
 } from "../support/helpers/workspace-tabs";
 
-const VOICE_MODE = "Enable Voice mode";
 const SEND = "Send message";
 const SHORTCUT_MOD = process.platform === "darwin" ? "Meta" : "Control";
 const APP_SETTINGS_KEY = "@paseo:app-settings";
@@ -572,9 +571,7 @@ async function trackScrollOffset(track: Locator): Promise<number> {
 test.describe("Composer controls and shortcuts", () => {
   test.describe.configure({ timeout: 120_000 });
 
-  test("swaps voice mode and Send across widths and cycles model and effort shortcuts", async ({
-    page,
-  }) => {
+  test("swaps Send across widths and cycles model and effort shortcuts", async ({ page }) => {
     const agent = await seedMockAgentWorkspace({
       repoPrefix: "composer-controls-shortcuts-",
       title: "Composer controls and shortcuts",
@@ -592,21 +589,18 @@ test.describe("Composer controls and shortcuts", () => {
       ]) {
         await test.step(`swap trailing action at ${viewport.name} width`, async () => {
           await page.setViewportSize({ width: viewport.width, height: viewport.height });
-          const voiceButton = page.getByRole("button", { name: VOICE_MODE, exact: true });
           const sendButton = page.getByRole("button", { name: SEND, exact: true });
-          await expect(voiceButton).toBeVisible();
+          await expect(sendButton).toBeVisible();
 
           const composer = composerLocator(page);
           await composer.focus();
           await composer.press("x");
           await expectComposerText(page, "x");
           await expect(sendButton).toBeVisible();
-          await expect(voiceButton).toHaveCount(0);
 
           await composer.press("Backspace");
           await expectComposerText(page, "");
-          await expect(voiceButton).toBeVisible();
-          await expect(sendButton).toHaveCount(0);
+          await expect(sendButton).toBeVisible();
         });
       }
 

@@ -6,7 +6,7 @@ import { PersistedConfigSchema } from "../persisted-config.js";
 import { resolveSpeechConfig } from "./speech-config-resolver.js";
 
 describe("resolveSpeechConfig", () => {
-  test("resolves local-first defaults with voice mode off until turned on", () => {
+  test("resolves defaults with dictation and voice mode off until turned on", () => {
     const paseoHome = "/tmp/paseo-home";
     const persisted = PersistedConfigSchema.parse({});
     const env = {} as NodeJS.ProcessEnv;
@@ -21,7 +21,7 @@ describe("resolveSpeechConfig", () => {
     expect(result.speech.providers.dictationStt).toEqual({
       provider: "local",
       explicit: false,
-      enabled: true,
+      enabled: false,
     });
     expect(result.speech.providers.voiceTurnDetection).toEqual({
       provider: "local",
@@ -38,19 +38,9 @@ describe("resolveSpeechConfig", () => {
       explicit: false,
       enabled: false,
     });
-    expect(result.speech.local).toEqual({
-      modelsDir: path.join(paseoHome, "models", "local-speech"),
-      models: {
-        dictationStt: "parakeet-tdt-0.6b-v2-int8",
-        voiceStt: "parakeet-tdt-0.6b-v2-int8",
-        voiceTts: "kokoro-en-v0_19",
-        voiceTtsSpeakerId: 0,
-      },
-    });
-    expect(result.speech.local?.models.dictationStt).toBe("parakeet-tdt-0.6b-v2-int8");
-    expect(result.speech.local?.models.voiceStt).toBe("parakeet-tdt-0.6b-v2-int8");
-    expect(result.speech.local?.models.voiceTts).toBe("kokoro-en-v0_19");
-    expect(result.speech.local?.models.voiceTtsSpeakerId).toBe(0);
+    // No feature is enabled, so no local provider config (and therefore no
+    // local model downloads) is resolved by default.
+    expect(result.speech.local).toBeUndefined();
     expect(result.speech.sttLanguages).toEqual({
       dictation: undefined,
       voice: "en",
@@ -78,6 +68,7 @@ describe("resolveSpeechConfig", () => {
       PASEO_LOCAL_MODELS_DIR: "/tmp/models",
       OPENAI_API_KEY: "env-key",
       PASEO_VOICE_STT_PROVIDER: "openai",
+      PASEO_DICTATION_ENABLED: "true",
       PASEO_DICTATION_STT_PROVIDER: "local",
       PASEO_VOICE_TTS_PROVIDER: "local",
     } as NodeJS.ProcessEnv;

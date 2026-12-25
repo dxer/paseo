@@ -32,7 +32,6 @@ import FolderGit2 from "lucide-react-native/icons/folder-git-2";
 import SquareTerminal from "lucide-react-native/icons/square-terminal";
 import Smartphone from "lucide-react-native/icons/smartphone";
 import Sparkles from "lucide-react-native/icons/sparkles";
-import Mic from "lucide-react-native/icons/mic";
 import Blocks from "lucide-react-native/icons/blocks";
 import PanelLeft from "lucide-react-native/icons/panel-left";
 import MessageSquare from "lucide-react-native/icons/message-square";
@@ -107,8 +106,6 @@ import { formatNightlyBuildDetails, resolveAppVersion } from "@/utils/app-versio
 import { openChangelog } from "@/changelog";
 import { useAppDiagnosticStore } from "@/diagnostics/store";
 import { settingsStyles } from "@/styles/settings";
-import { loadThinkingCue } from "@/voice/thinking-cue";
-import { useVoiceAudioEngineOptional } from "@/contexts/voice-context";
 import {
   LANGUAGE_OPTIONS,
   formatLanguageOptionLabel,
@@ -135,7 +132,6 @@ import {
   usePluginExecutionBypassDisableUnsaved,
 } from "@/plugins/execution-approval";
 import { choosePluginHost } from "@/plugins/gallery";
-import { HostVoicePage } from "@/screens/settings/voice/voice-page";
 import ProjectsScreen from "@/screens/projects-screen";
 import ProjectSettingsScreen from "@/screens/project-settings-screen";
 import { ProviderDetailPage } from "@/provider-settings";
@@ -241,7 +237,6 @@ const HOST_SECTION_ITEMS: HostSectionItem[] = [
   { id: "tools", labelKey: "settings.hostSections.tools", icon: Sparkles },
   { id: "projects", labelKey: "settings.projects", icon: FolderOpen },
   { id: "workspaces", labelKey: "settings.hostSections.workspaces", icon: FolderGit2 },
-  { id: "voice", labelKey: "settings.hostSections.voice", icon: Mic },
   {
     id: "usage",
     labelKey: "settings.hostSections.usage",
@@ -267,8 +262,6 @@ function renderHostSettingsContent(view: Extract<SettingsView, { kind: "host" }>
       return <ProjectsScreen serverId={view.serverId} />;
     case "workspaces":
       return <HostWorkspacesPage serverId={view.serverId} />;
-    case "voice":
-      return <HostVoicePage serverId={view.serverId} />;
     case "usage":
       return <HostUsagePage serverId={view.serverId} />;
     case "terminals":
@@ -528,24 +521,9 @@ function PluginExecutionBypassRow() {
   );
 }
 
-interface DiagnosticsSectionProps {
-  voiceAudioEngine: ReturnType<typeof useVoiceAudioEngineOptional>;
-  isPlaybackTestRunning: boolean;
-  playbackTestResult: string | null;
-  handlePlaybackTest: () => Promise<void>;
-}
-
-function DiagnosticsSection({
-  voiceAudioEngine,
-  isPlaybackTestRunning,
-  playbackTestResult,
-  handlePlaybackTest,
-}: DiagnosticsSectionProps) {
+function DiagnosticsSection() {
   const { t } = useTranslation();
   const openAppDiagnostic = useAppDiagnosticStore((state) => state.open);
-  const handlePlayPress = useCallback(() => {
-    void handlePlaybackTest();
-  }, [handlePlaybackTest]);
   return (
     <SettingsSection title={t("settings.diagnostics.title")}>
       <SettingsCard>
@@ -558,20 +536,6 @@ function DiagnosticsSection({
             {t("settings.diagnostics.app.run")}
           </Button>
         </SettingsRow>
-        <SettingsRow
-          label={t("settings.diagnostics.testAudio")}
-          hint={playbackTestResult ?? undefined}
-        >
-          <Button
-            variant="secondary"
-            onPress={handlePlayPress}
-            disabled={!voiceAudioEngine || isPlaybackTestRunning}
-          >
-            {isPlaybackTestRunning
-              ? t("settings.diagnostics.playing")
-              : t("settings.diagnostics.playTest")}
-          </Button>
-        </SettingsRow>
       </SettingsCard>
     </SettingsSection>
   );
@@ -581,15 +545,9 @@ interface AboutSectionProps {
   appVersionText: string;
   nightlyBuildDetails: string | null;
   isDesktopApp: boolean;
-  diagnostics: DiagnosticsSectionProps;
 }
 
-function AboutSection({
-  appVersionText,
-  nightlyBuildDetails,
-  isDesktopApp,
-  diagnostics,
-}: AboutSectionProps) {
+function AboutSection({ appVersionText, nightlyBuildDetails, isDesktopApp }: AboutSectionProps) {
   const { t } = useTranslation();
   const appVersionHint = nightlyBuildDetails
     ? `${t("settings.about.thisDevice")} · ${nightlyBuildDetails}`
@@ -605,7 +563,7 @@ function AboutSection({
           {isDesktopApp ? <DesktopAppUpdateRow /> : null}
         </SettingsCard>
       </SettingsSection>
-      <DiagnosticsSection {...diagnostics} />
+      <DiagnosticsSection />
       <View style={styles.aboutCommunity}>
         <CommunityLinks />
       </View>
@@ -1482,10 +1440,7 @@ export interface SettingsScreenProps {
 export default function SettingsScreen({ view, onContentLayout }: SettingsScreenProps) {
   const router = useRouter();
   const { t } = useTranslation();
-  const voiceAudioEngine = useVoiceAudioEngineOptional();
   const { settings, isLoading: settingsLoading, updateSettings } = useAppSettings();
-  const [isPlaybackTestRunning, setIsPlaybackTestRunning] = useState(false);
-  const [playbackTestResult, setPlaybackTestResult] = useState<string | null>(null);
   const isDesktopApp = isElectronRuntime();
   const hardwareKeyboardPresent = useHardwareKeyboardPresent();
   const appVersion = resolveAppVersion();
@@ -1522,29 +1477,6 @@ export default function SettingsScreen({ view, onContentLayout }: SettingsScreen
     },
     [settings.language, updateSettings],
   );
-
-  const handlePlaybackTest = useCallback(async () => {
-    if (!voiceAudioEngine || isPlaybackTestRunning) {
-      return;
-    }
-
-    setIsPlaybackTestRunning(true);
-    setPlaybackTestResult(null);
-
-    try {
-      const { source } = await loadThinkingCue();
-      await voiceAudioEngine.initialize();
-      voiceAudioEngine.stop();
-      await voiceAudioEngine.play(source);
-      setPlaybackTestResult(null);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      console.error("[Settings] Playback test failed", error);
-      setPlaybackTestResult(t("settings.diagnostics.playbackFailed", { message }));
-    } finally {
-      setIsPlaybackTestRunning(false);
-    }
-  }, [isPlaybackTestRunning, t, voiceAudioEngine]);
 
   const handleHostAdded = useCallback(
     (serverId: string) => {
@@ -1699,16 +1631,6 @@ export default function SettingsScreen({ view, onContentLayout }: SettingsScreen
     return undefined;
   }, [devicesServerId]);
 
-  const aboutDiagnostics = useMemo(
-    () => ({
-      voiceAudioEngine,
-      isPlaybackTestRunning,
-      playbackTestResult,
-      handlePlaybackTest,
-    }),
-    [handlePlaybackTest, isPlaybackTestRunning, playbackTestResult, voiceAudioEngine],
-  );
-
   const content: ReactNode = (() => {
     if (view.kind === "clientHost") {
       return (
@@ -1786,7 +1708,6 @@ export default function SettingsScreen({ view, onContentLayout }: SettingsScreen
               appVersionText={appVersionText}
               nightlyBuildDetails={nightlyBuildDetails}
               isDesktopApp={isDesktopApp}
-              diagnostics={aboutDiagnostics}
             />
           );
         default:

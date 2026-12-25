@@ -58,13 +58,9 @@ import { COMPACT_CONTENT_WIDTH, useIsCompactFormFactor } from "@/constants/layou
 import { useViewportSnapshot } from "@/shell-layout/viewport-context";
 import {
   controlSizingForLayout,
-  TOOLBAR_CONTROL_GAP,
   TOOLBAR_DISC_GLYPH_SIZES,
   TOOLBAR_DISC_SIZE,
   TOOLBAR_RINGS,
-  toolbarGlyphsFor,
-  toolbarGlyphTone,
-  type ToolbarGlyph,
   toolbarSlot,
 } from "@/components/ui/control-geometry";
 import {
@@ -77,7 +73,6 @@ import { usePointerCapabilities } from "@/hooks/pointer-capabilities";
 import { useShallow } from "zustand/shallow";
 import ArrowRightLeft from "lucide-react-native/icons/arrow-right-left";
 import Square from "lucide-react-native/icons/square";
-import AudioLines from "lucide-react-native/icons/audio-lines";
 import ImageIcon from "lucide-react-native/icons/image";
 import ClipboardPaste from "lucide-react-native/icons/clipboard-paste";
 import Paperclip from "lucide-react-native/icons/paperclip";
@@ -120,7 +115,6 @@ import {
   uploadFileAttachments,
   type AttachmentPersister,
 } from "@/composer/actions";
-import { useVoiceOptional } from "@/contexts/voice-context";
 import { useToast } from "@/contexts/toast-context";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Shortcut } from "@/components/ui/shortcut";
@@ -134,11 +128,7 @@ import {
   executePluginClientSlashCommand,
   resolvePluginClientSlashCommand,
 } from "@/plugins/client-slash-commands/model";
-import {
-  useHostRuntimeAgentDirectoryStatus,
-  useHostRuntimeClient,
-  useHostRuntimeIsConnected,
-} from "@/runtime/host-runtime";
+import { useHostRuntimeClient, useHostRuntimeIsConnected } from "@/runtime/host-runtime";
 import {
   deleteAttachments,
   persistAttachmentFromBlob,
@@ -148,7 +138,6 @@ import {
 import { resolveAgentControlsMode } from "@/composer/agent-controls/mode";
 import { resolveComposerInputMode, type ComposerInputMode } from "@/composer/input-mode";
 import { useIsInputLive } from "./input/use-input-live";
-import type { MessageInputKeyboardActionKind } from "./input/state";
 import { resolveActiveSendBehavior } from "./input/state";
 import type { ActionDeclined, ActionInvocation } from "@/actions";
 import { submitAgentInput } from "@/composer/submit";
@@ -193,7 +182,6 @@ import { droppedItemsToSelectedFiles } from "@/composer/attachments/drop";
 import { ComposerGithubPicker } from "./github-picker";
 import { AttachmentLightbox, type ImageLightboxSource } from "@/components/attachment-lightbox";
 import { openExternalUrl } from "@/utils/open-external-url";
-import { useIsDictationReady } from "@/hooks/use-is-dictation-ready";
 import { useForgeSearchQuery } from "@/git/use-forge-search-query";
 import { useCheckoutStatusQuery } from "@/git/use-status-query";
 import { useCheckoutPrStatusQuery } from "@/git/use-pr-status-query";
@@ -233,14 +221,6 @@ function resolveIsComposerLocked(
   isSubmitLoading: boolean,
 ): boolean {
   return submitBehavior === "preserve-and-lock" && isSubmitLoading;
-}
-
-function resolveIsVoiceModeForAgent(
-  voice: ReturnType<typeof useVoiceOptional>,
-  serverId: string,
-  agentId: string,
-): boolean {
-  return voice?.isVoiceModeForAgent(serverId, agentId) ?? false;
 }
 
 function resolveIsDesktopWebBreakpoint(isMobile: boolean): boolean {
@@ -295,14 +275,6 @@ function buildCancelButtonStyle(pressed: boolean, isConnected: boolean): object[
   const disabled = !isConnected ? styles.buttonDisabled : undefined;
   return [styles.cancelButton, pressedStyle, disabled].filter((value): value is object =>
     Boolean(value),
-  );
-}
-
-function buildRealtimeVoiceButtonStyle(pressed: boolean, voiceButtonDisabled: boolean): object[] {
-  const pressedStyle = pressed ? styles.discPressed : undefined;
-  const disabledStyle = voiceButtonDisabled ? styles.buttonDisabled : undefined;
-  return [styles.realtimeVoiceButton, pressedStyle, disabledStyle].filter(
-    (value): value is object => Boolean(value),
   );
 }
 
@@ -447,29 +419,6 @@ function resolveErrorMessage(error: unknown): string | null {
   return null;
 }
 
-interface AttemptStartRealtimeVoiceArgs {
-  voice: ReturnType<typeof useVoiceOptional>;
-  isConnected: boolean;
-  hasAgent: boolean;
-  serverId: string;
-  agentId: string;
-  toastErrorRef: { current: (message: string) => void };
-}
-
-function attemptStartRealtimeVoice(args: AttemptStartRealtimeVoiceArgs): void {
-  const { voice, isConnected, hasAgent, serverId, agentId, toastErrorRef } = args;
-  if (!voice || !isConnected || !hasAgent) return;
-  if (voice.isVoiceSwitching) return;
-  if (voice.isVoiceModeForAgent(serverId, agentId)) return;
-  void voice.startVoice(serverId, agentId).catch((error) => {
-    console.error("[Composer] Failed to start voice mode", error);
-    const message = resolveErrorMessage(error);
-    if (message && message.trim().length > 0) {
-      toastErrorRef.current(message);
-    }
-  });
-}
-
 function focusMessageInputWithPlatformStrategy(messageInputRef: {
   current: MessageInputRef | null;
 }): void {
@@ -485,17 +434,9 @@ function focusMessageInputWithPlatformStrategy(messageInputRef: {
 
 const DECLINED: ActionDeclined = { handled: false };
 
-const COMPOSER_KEYBOARD_ACTIONS = [
-  "paseo/agent.interrupt",
-  "paseo/message-input.focus",
-  "paseo/message-input.dictation-toggle",
-  "paseo/message-input.dictation-confirm",
-  "paseo/message-input.voice-toggle",
-  "paseo/message-input.voice-mute-toggle",
-] as const;
+const COMPOSER_KEYBOARD_ACTIONS = ["paseo/agent.interrupt", "paseo/message-input.focus"] as const;
 
 interface ComposerKeyboardActionArgs {
-  messageInputRef: { current: MessageInputRef | null };
   isAgentRunning: boolean;
   isConnected: boolean;
   handleCancelAgent: () => void;
@@ -506,16 +447,10 @@ function runComposerKeyboardAction(
   invocation: ActionInvocation,
   args: ComposerKeyboardActionArgs,
 ): void | ActionDeclined {
-  const {
-    messageInputRef,
-    isAgentRunning,
-    isConnected,
-    handleCancelAgent,
-    focusMessageInputForKeyboardAction,
-  } = args;
+  const { isAgentRunning, isConnected, handleCancelAgent, focusMessageInputForKeyboardAction } =
+    args;
 
   if (invocation.actionId === "paseo/agent.interrupt") {
-    if (messageInputRef.current?.runKeyboardAction("dictation-cancel")) return;
     if (!isAgentRunning || !isConnected) return DECLINED;
     handleCancelAgent();
     return;
@@ -525,11 +460,6 @@ function runComposerKeyboardAction(
     focusMessageInputForKeyboardAction();
     return;
   }
-
-  const passthroughAction = resolveMessageInputPassthroughAction(invocation.actionId);
-  if (!passthroughAction) return DECLINED;
-  const result = messageInputRef.current?.runKeyboardAction(passthroughAction);
-  if (passthroughAction === "dictation-confirm" && result !== true) return DECLINED;
 }
 
 /** Runs the composer's keyboard actions; it sits inside the composer's action scope. */
@@ -543,23 +473,6 @@ function ComposerKeyboardRegistration(props: ComposerKeyboardActionArgs) {
 function ComposerAutocomplete(props: React.ComponentProps<typeof AutocompletePopover>) {
   const { isActiveComposer } = useComposerKeyboardScope();
   return <AutocompletePopover {...props} visible={isActiveComposer && props.visible} />;
-}
-
-function resolveMessageInputPassthroughAction(
-  actionId: string,
-): MessageInputKeyboardActionKind | null {
-  switch (actionId) {
-    case "paseo/message-input.dictation-confirm":
-      return "dictation-confirm";
-    case "paseo/message-input.dictation-toggle":
-      return "dictation-toggle";
-    case "paseo/message-input.voice-toggle":
-      return "voice-toggle";
-    case "paseo/message-input.voice-mute-toggle":
-      return "voice-mute-toggle";
-    default:
-      return null;
-  }
 }
 
 /** A message for the composer's error slot, with the way to clear it from whoever holds it. */
@@ -613,7 +526,7 @@ interface ComposerProps {
   onFocusInput?: (focus: () => void) => void;
   /** Draft context for listing commands before an agent exists. Omitted for running agents. */
   commandDraft?: DraftCommandTarget;
-  /** Called when a message is about to be sent (any path: keyboard, dictation, queued). */
+  /** Called when a message is about to be sent (any path: keyboard or queued). */
   onMessageSent?: () => void;
   onComposerHeightChange?: (height: number) => void;
   onAttentionInputFocus?: () => void;
@@ -786,81 +699,6 @@ function ComposerCancelButton({
   );
 }
 
-interface ComposerVoiceModeButtonProps {
-  glyph: ToolbarGlyph;
-  handleToggleRealtimeVoice: () => void;
-  isConnected: boolean;
-  isVoiceSwitching: boolean;
-  realtimeVoiceButtonStyle: (
-    state: PressableStateCallbackType & { hovered?: boolean },
-  ) => (object | undefined)[];
-  voiceToggleKeys: ReturnType<typeof useShortcutKeys>;
-  t: TFunction;
-}
-
-/** Whether voice mode can take the trailing disc; MessageInput decides when it does. */
-function offersVoiceMode(input: {
-  isVoiceModeForAgent: boolean;
-  hasAgent: boolean;
-  isAgentRunning: boolean;
-  showVoice: boolean;
-}): boolean {
-  return input.showVoice && !input.isVoiceModeForAgent && input.hasAgent && !input.isAgentRunning;
-}
-
-function ComposerVoiceModeButton({
-  glyph,
-  handleToggleRealtimeVoice,
-  isConnected,
-  isVoiceSwitching,
-  realtimeVoiceButtonStyle,
-  voiceToggleKeys,
-  t,
-}: ComposerVoiceModeButtonProps) {
-  const shortcutNode = voiceToggleKeys ? <Shortcut chord={voiceToggleKeys} /> : null;
-  const renderTriggerContent = useCallback(
-    ({ hovered }: PressableStateCallbackType & { hovered?: boolean }) => {
-      const colorMapping =
-        toolbarGlyphTone(glyph, Boolean(hovered)) === "foreground"
-          ? iconForegroundMapping
-          : iconForegroundMutedMapping;
-      return (
-        <View style={styles.voiceModeDisc}>
-          {isVoiceSwitching ? (
-            <LoadingSpinner size="small" color="white" />
-          ) : (
-            <ThemedAudioLines
-              size={glyph.size}
-              strokeWidth={glyph.strokeWidth}
-              uniProps={colorMapping}
-            />
-          )}
-        </View>
-      );
-    },
-    [glyph, isVoiceSwitching],
-  );
-  return (
-    <Tooltip delayDuration={0} enabledOnDesktop enabledOnMobile={false}>
-      <TooltipTrigger
-        onPress={handleToggleRealtimeVoice}
-        disabled={!isConnected || isVoiceSwitching}
-        accessibilityLabel={t("composer.voice.enableVoiceMode")}
-        accessibilityRole="button"
-        style={realtimeVoiceButtonStyle}
-      >
-        {renderTriggerContent}
-      </TooltipTrigger>
-      <TooltipContent side="top" align="center" offset={8}>
-        <View style={styles.tooltipRow}>
-          <Text style={styles.tooltipText}>{t("composer.voice.voiceMode")}</Text>
-          {shortcutNode}
-        </View>
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
 // A plugin modal can refuse to close; the request then tries the cursor anyway and settles.
 const OVERLAY_CLOSE_TIMEOUT_MS = 1_000;
 
@@ -971,19 +809,11 @@ function ComposerContentImpl({
   const [sendError, setSendError] = useKeyedState<string | null>(targetKey, null);
   const client = useHostRuntimeClient(serverId);
   const isConnected = useHostRuntimeIsConnected(serverId);
-  const agentDirectoryStatus = useHostRuntimeAgentDirectoryStatus(serverId);
   const toast = useToast();
   const toastErrorRef = useRef(toast.error);
   toastErrorRef.current = toast.error;
   const lastDockHeightRef = useRef<number | null>(null);
-  const voice = useVoiceOptional();
-  const voiceToggleKeys = useShortcutKeys("paseo/message-input.voice-toggle");
   const agentInterruptKeys = useShortcutKeys("paseo/agent.interrupt");
-  const isDictationReady = useIsDictationReady({
-    serverId,
-    isConnected,
-    agentDirectoryStatus,
-  });
 
   const { settings: appSettings } = useAppSettings();
 
@@ -1044,7 +874,6 @@ function ComposerContentImpl({
     viewportWidth,
   });
   const controlSizing = controlSizingForLayout(isCompactFormFactor);
-  const toolbarGlyph = toolbarGlyphsFor(controlSizing).icon;
   const discGlyphSize = TOOLBAR_DISC_GLYPH_SIZES[controlSizing];
   const isDesktopWebBreakpoint = resolveIsDesktopWebBreakpoint(isCompactFormFactor);
   const { finePointer: hasFinePointer } = usePointerCapabilities();
@@ -1245,7 +1074,7 @@ function ComposerContentImpl({
           if (latest && latest !== request) return latest;
           if (isNative) {
             place();
-            // A native input refuses focus without saying so, such as while dictation holds it.
+            // A native input refuses focus without saying so.
             if (!isFocused()) throw new Error("The composer input could not take focus.");
             return;
           }
@@ -1899,19 +1728,6 @@ function ComposerContentImpl({
     focusMessageInputWithPlatformStrategy(messageInputRef);
   }, []);
 
-  const isVoiceModeForAgent = resolveIsVoiceModeForAgent(voice, serverId, agentId);
-
-  const handleToggleRealtimeVoice = useCallback(() => {
-    attemptStartRealtimeVoice({
-      voice,
-      isConnected,
-      hasAgent,
-      serverId,
-      agentId,
-      toastErrorRef,
-    });
-  }, [agentId, hasAgent, isConnected, serverId, voice]);
-
   const handleRestoreQueuedMessage = useCallback(
     (message: RestoredQueuedMessage) => {
       replaceUserInput(message.text);
@@ -1963,14 +1779,6 @@ function ComposerContentImpl({
     [isConnected],
   );
 
-  const isVoiceSwitching = voice?.isVoiceSwitching ?? false;
-  const voiceButtonDisabled = !isConnected || isVoiceSwitching;
-  const realtimeVoiceButtonStyle = useCallback(
-    (state: PressableStateCallbackType & { hovered?: boolean }) =>
-      buildRealtimeVoiceButtonStyle(state.pressed, voiceButtonDisabled),
-    [voiceButtonDisabled],
-  );
-
   const activeActionContent = useMemo(
     () => (
       <ComposerCancelButton
@@ -1994,43 +1802,8 @@ function ComposerContentImpl({
     ],
   );
 
-  const voiceModeContent = useMemo(
-    () =>
-      offersVoiceMode({
-        isVoiceModeForAgent,
-        hasAgent,
-        isAgentRunning,
-        showVoice: mode.showVoice,
-      }) ? (
-        <View style={styles.rightControls}>
-          <ComposerVoiceModeButton
-            glyph={toolbarGlyph}
-            handleToggleRealtimeVoice={handleToggleRealtimeVoice}
-            isConnected={isConnected}
-            isVoiceSwitching={isVoiceSwitching}
-            realtimeVoiceButtonStyle={realtimeVoiceButtonStyle}
-            voiceToggleKeys={voiceToggleKeys}
-            t={t}
-          />
-        </View>
-      ) : null,
-    [
-      toolbarGlyph,
-      handleToggleRealtimeVoice,
-      hasAgent,
-      isAgentRunning,
-      isConnected,
-      isVoiceModeForAgent,
-      isVoiceSwitching,
-      mode.showVoice,
-      realtimeVoiceButtonStyle,
-      t,
-      voiceToggleKeys,
-    ],
-  );
-
   const showsUsage = mode.showUsage;
-  const beforeVoiceContent = useMemo(
+  const beforeTrailingContent = useMemo(
     () =>
       hasAgent && showsUsage ? (
         <View style={styles.contextWindowMeterSlot}>
@@ -2426,17 +2199,13 @@ function ComposerContentImpl({
         onPasteFiles={mode.showAttachments ? handlePasteFiles : undefined}
         onPasteImages={mode.showAttachments ? handleNativePasteImages : undefined}
         client={client}
-        isReadyForDictation={isDictationReady}
         placeholder={messagePlaceholder}
         autoFocus={messageInputAutoFocus}
         autoFocusKey={`${targetKey}:${autoFocusKey ?? ""}`}
         disabled={isSubmitLoading}
         leftContent={leftContent}
-        beforeVoiceContent={beforeVoiceContent}
-        voiceModeContent={voiceModeContent}
+        beforeTrailingContent={beforeTrailingContent}
         activeActionContent={activeActionContent}
-        voiceServerId={serverId}
-        voiceAgentId={agentId}
         isAgentRunning={isAgentRunning}
         defaultSendBehavior={activeSendBehavior}
         sendShortcut={appSettings.sendShortcut}
@@ -2470,7 +2239,6 @@ function ComposerContentImpl({
   return (
     <>
       <ComposerKeyboardRegistration
-        messageInputRef={messageInputRef}
         isAgentRunning={isAgentRunning}
         isConnected={isConnected}
         handleCancelAgent={handleCancelAgent}
@@ -2525,7 +2293,7 @@ function ComposerContentImpl({
                   onResolvingChange={setIsForgeResolving}
                 />
 
-                {/* MessageInput handles everything: text, dictation, attachments, all buttons */}
+                {/* MessageInput handles everything: text, attachments, all buttons */}
                 {messageInputNode}
                 <ComposerGithubPicker
                   items={githubSearchItems}
@@ -2622,34 +2390,11 @@ const styles = StyleSheet.create((theme: Theme) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  rightControls: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: TOOLBAR_CONTROL_GAP,
-  },
   contextWindowMeterSlot: {
     ...toolbarSlot(),
     flexShrink: 0,
     alignItems: "center",
     justifyContent: "center",
-  },
-  voiceModeDisc: {
-    width: TOOLBAR_DISC_SIZE,
-    height: TOOLBAR_DISC_SIZE,
-    borderRadius: theme.borderRadius.full,
-    backgroundColor: theme.colors.surface3,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  realtimeVoiceButton: {
-    ...toolbarSlot(),
-    borderRadius: theme.borderRadius.full,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  realtimeVoiceButtonActive: {
-    backgroundColor: theme.colors.palette.green[600],
-    borderColor: theme.colors.palette.green[800],
   },
   discPressed: {
     opacity: 0.7,
@@ -2695,11 +2440,9 @@ const styles = StyleSheet.create((theme: Theme) => ({
 
 const ThemedAttachmentSpinner = withUnistyles(LoadingSpinner);
 const ThemedArrowRightLeft = withUnistyles(ArrowRightLeft);
-const ThemedAudioLines = withUnistyles(AudioLines);
 const ThemedPaperclip = withUnistyles(Paperclip);
 const ThemedImageIcon = withUnistyles(ImageIcon);
 const ThemedClipboardPaste = withUnistyles(ClipboardPaste);
-const iconForegroundMapping = (theme: Theme) => ({ color: theme.colors.foreground });
 const iconForegroundMutedMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 
 function renderForgeAttachmentIcon(icon: string): ReactElement {

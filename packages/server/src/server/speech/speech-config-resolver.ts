@@ -43,9 +43,11 @@ const RequestedSpeechProvidersSchema = z.object({
   voiceTts: OptionalSpeechProviderSchema.default("local"),
 });
 
-// Dictation is on unless turned off. Voice mode is opt-in: it downloads its own models and
-// runs a hidden agent, so a host only pays for it once someone turns it on.
-export const DICTATION_ENABLED_BY_DEFAULT = true;
+// This fork removed the frontend voice/dictation entry points, so dictation is off by default
+// and no local speech models are downloaded unless dictation is explicitly enabled via
+// PASEO_DICTATION_ENABLED or persisted config. Voice mode is likewise opt-in: it downloads
+// its own models and runs a hidden agent, so a host only pays for it once someone turns it on.
+export const DICTATION_ENABLED_BY_DEFAULT = false;
 export const VOICE_MODE_ENABLED_BY_DEFAULT = false;
 
 function resolveOptionalBooleanFlag(value: unknown, fallback: boolean): boolean {

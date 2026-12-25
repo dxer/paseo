@@ -6,7 +6,7 @@ export interface PluginAudioOutput extends Pick<AudioEngine, "play"> {
 
 /**
  * Late-bound audio output so long-lived plugin installations forward `playAudio`
- * to whichever `VoiceProvider` engine is currently mounted without retaining a
+ * to whichever `AudioProvider` engine is currently mounted without retaining a
  * destroyed engine across root remounts.
  */
 export function createPluginAudioOutput(): PluginAudioOutput {

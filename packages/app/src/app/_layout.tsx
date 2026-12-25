@@ -93,7 +93,7 @@ import { SessionProvider } from "@/contexts/session-context";
 import { SidebarCalloutProvider } from "@/contexts/sidebar-callout-context";
 import { ToastProvider } from "@/contexts/toast-context";
 import { WorkspaceTabCloseErrorToasts } from "@/workspace-tabs/close";
-import { VoiceProvider } from "@/contexts/voice-context";
+import { AudioProvider } from "@/contexts/audio-context";
 import {
   resolveStartupBlocker,
   resolveStartupNavigationReady,
@@ -682,13 +682,13 @@ function MobileGestureWrapper({
 function ProvidersWrapper({ children }: { children: ReactNode }) {
   return (
     <AppearanceProvider>
-      <VoiceProvider>
+      <AudioProvider>
         <DesktopWindowControlsSync />
         <OfferLinkListener />
         <HostSessionManager />
         <FaviconStatusSync />
         {children}
-      </VoiceProvider>
+      </AudioProvider>
     </AppearanceProvider>
   );
 }
