@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { WebSocket } from "ws";
 import { DaemonClient } from "../../../../client/dist/daemon-client.js";
 
-const [, , session, daemonUrl, workspaceId, agentId, appId = "sh.paseo.debug", metroPort = "8081"] =
+const [, , session, daemonUrl, workspaceId, agentId, appId = "io.github.dxer.paseo.debug", metroPort = "8081"] =
   process.argv;
 assert(
   session && daemonUrl && workspaceId && agentId,

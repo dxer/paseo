@@ -6,7 +6,7 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-const [, , session, metroUrl, serverId, appId = "sh.paseo.debug"] = process.argv;
+const [, , session, metroUrl, serverId, appId = "io.github.dxer.paseo.debug"] = process.argv;
 assert(
   session && metroUrl && serverId,
   "Pass the agent-device session, Metro URL and connected host ID",

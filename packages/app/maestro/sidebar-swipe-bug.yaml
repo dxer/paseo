@@ -1,4 +1,4 @@
-appId: sh.paseo
+appId: io.github.dxer.paseo
 ---
 - launchApp:
     clearState: true

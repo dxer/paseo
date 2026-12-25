@@ -23,7 +23,7 @@ repository root, substituting the session and ports:
 ```sh
 PASEO_OVERLAY_ARTIFACTS_DIR=.dev/composer-overlay-evidence \
   node packages/app/e2e/mobile/composer-overlay/android.mjs \
-  composer-overlay ws://127.0.0.1:6843/ws "$WORKSPACE_ID" "$AGENT_ID" sh.paseo.debug 8193
+  composer-overlay ws://127.0.0.1:6843/ws "$WORKSPACE_ID" "$AGENT_ID" io.github.dxer.paseo.debug 8193
 ```
 
 The runner installs and removes its delayed plugin and leaves the conversation

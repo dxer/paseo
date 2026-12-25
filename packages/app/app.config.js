@@ -86,7 +86,7 @@ function resolveVariant(appVariant, isAndroidNightly) {
   if (isAndroidNightly) {
     return {
       name: "Paseo Nightly",
-      packageId: "sh.paseo.nightly",
+      packageId: "io.github.dxer.paseo.nightly",
       googleServicesFile: resolveSecretFile({
         envKey: "GOOGLE_SERVICES_FILE_NIGHTLY",
         fallbackRelativePath: "./.secrets/google-services.nightly.json",
@@ -98,7 +98,7 @@ function resolveVariant(appVariant, isAndroidNightly) {
   const variants = {
     production: {
       name: "Paseo",
-      packageId: "sh.paseo",
+      packageId: "io.github.dxer.paseo",
       googleServicesFile: resolveSecretFile({
         envKey: "GOOGLE_SERVICES_FILE_PROD",
         fallbackRelativePath: "./.secrets/google-services.prod.json",
@@ -110,7 +110,7 @@ function resolveVariant(appVariant, isAndroidNightly) {
     },
     development: {
       name: "Paseo Debug",
-      packageId: "sh.paseo.debug",
+      packageId: "io.github.dxer.paseo.debug",
       googleServicesFile: resolveSecretFile({
         envKey: "GOOGLE_SERVICES_FILE_DEBUG",
         fallbackRelativePath: "./.secrets/google-services.debug.json",
@@ -264,10 +264,7 @@ module.exports = ({ config } = {}) => {
       diagnosticRevision: process.env.PASEO_DIAGNOSTIC_REVISION,
       diagnosticBuildTime: process.env.PASEO_DIAGNOSTIC_BUILD_TIME,
       router: {},
-      eas: {
-        projectId: "0e7f65ce-0367-46c8-a238-2b65963d235a",
-      },
     },
-    owner: "getpaseo",
+    owner: "dxer",
   };
 };

@@ -122,7 +122,7 @@ npm run dev:ios         # Build/install the iOS development app
 Both `build:apk` and `build:apk:arm64` write `artifacts/paseo-dogfood-arm64.apk`
 (arm64-v8a only; other architectures were dropped to keep the APK small). Neither command launches or installs on a device. Both enable
 `PASEO_WATCHDOG_BUILD=1`, the production React profiling renderer, and Android's shell-profileable
-flag. These builds keep the production package ID (`sh.paseo`) and release optimizations. Use this APK for
+flag. These builds keep the production package ID (`io.github.dxer.paseo`) and release optimizations. Use this APK for
 personal dogfooding. Set `PASEO_REACT_PROFILING=0` to ship the standard React renderer and keep the
 rest of the diagnostics; the recording then has no React commit timings. Android system-trace spans
 require the separate `PASEO_PROFILE_BUILD=1` flag;

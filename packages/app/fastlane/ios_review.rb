@@ -644,7 +644,7 @@ module IosReview
     }
   end
 
-  def review_status(client:, app:, ui:, app_identifier: "sh.paseo", recent_build_limit: 5)
+  def review_status(client:, app:, ui:, app_identifier: "io.github.dxer.paseo", recent_build_limit: 5)
     live = client.live_version(app)
     active_versions = sort_versions_descending(
       client.ios_versions(app, states: ACTIVE_API_VERSION_STATES),

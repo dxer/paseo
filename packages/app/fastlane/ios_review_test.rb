@@ -182,7 +182,7 @@ class IosReviewTest < Minitest::Test
   end
 
   def setup
-    @app = FakeApp.new(id: "app-1", bundle_id: "sh.paseo")
+    @app = FakeApp.new(id: "app-1", bundle_id: "io.github.dxer.paseo")
     @ui = FakeUI.new
     @clock = FakeClock.new
     @sleep_fn = lambda { |seconds| @clock.advance(seconds) }
@@ -634,7 +634,7 @@ class IosReviewTest < Minitest::Test
     report = result[:report]
 
     assert_equal 5, result[:recent_builds].length
-    assert_includes report, "=== iOS App Store Review Status (sh.paseo) ==="
+    assert_includes report, "=== iOS App Store Review Status (io.github.dxer.paseo) ==="
     assert_includes report, "version=0.17.1 | state=READY_FOR_DISTRIBUTION | build=17001999"
     assert_includes report, "version=0.18.0 | state=WAITING_FOR_REVIEW | build=18000999"
     assert_includes report, "id=sub-10 | version=0.18.0 | state=WAITING_FOR_REVIEW | submitted_date=2026-11-26T12:00:00Z"

@@ -1,5 +1,5 @@
 npmRebuild: false
-appId: sh.paseo.desktop
+appId: io.github.dxer.paseo.desktop
 productName: Paseo
 executableName: Paseo
 protocols:
@@ -37,7 +37,7 @@ extraResources:
     to: editor-target-icons
 publish:
   provider: github
-  owner: getpaseo
+  owner: dxer
   repo: paseo
 mac:
   artifactName: "Paseo-${version}-${arch}.${ext}"
