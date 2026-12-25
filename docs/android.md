@@ -113,14 +113,14 @@ Run its native regression tests from `packages/app/android` after prebuild:
 From repo root:
 
 ```bash
-npm run build:apk       # Universal dogfood APK: 32/64-bit ARM and x86
-npm run build:apk:arm64 # Smaller dogfood APK for ARM64 phones
+npm run build:apk       # Dogfood APK for ARM64 phones (arm64-v8a only)
+npm run build:apk:arm64 # Same ARM64-only dogfood APK
 npm run dev:android     # Build/install the debug app and start development
 npm run dev:ios         # Build/install the iOS development app
 ```
 
-`build:apk` writes `artifacts/paseo-dogfood-universal.apk`; `build:apk:arm64` writes
-`artifacts/paseo-dogfood-arm64.apk`. Neither command launches or installs on a device. Both enable
+Both `build:apk` and `build:apk:arm64` write `artifacts/paseo-dogfood-arm64.apk`
+(arm64-v8a only; other architectures were dropped to keep the APK small). Neither command launches or installs on a device. Both enable
 `PASEO_WATCHDOG_BUILD=1`, the production React profiling renderer, and Android's shell-profileable
 flag. These builds keep the production package ID (`sh.paseo`) and release optimizations. Use this APK for
 personal dogfooding. Set `PASEO_REACT_PROFILING=0` to ship the standard React renderer and keep the

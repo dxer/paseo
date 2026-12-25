@@ -3,13 +3,14 @@ import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
-const target = process.argv[2] ?? "universal";
+// Only arm64-v8a is built by default: a universal APK quadruples the native
+// library payload. Add other architectures here when a device needs them.
+const target = process.argv[2] ?? "arm64";
 const architectures = {
-  universal: "armeabi-v7a,arm64-v8a,x86,x86_64",
   arm64: "arm64-v8a",
 }[target];
 if (!architectures) {
-  throw new Error(`Unknown APK target: ${target}. Use universal or arm64.`);
+  throw new Error(`Unknown APK target: ${target}. Use arm64.`);
 }
 
 const root = fileURLToPath(new URL("..", import.meta.url));
