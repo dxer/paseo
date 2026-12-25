@@ -238,8 +238,16 @@ function areWorkspaceRefsEqual(a: WorkspaceRef | null, b: WorkspaceRef | null): 
 class SidebarSelectionStoreController {
   private snapshot: SidebarSelectionSnapshot = EMPTY_SELECTION_SNAPSHOT;
   private readonly keyedListeners = new KeyedListeners();
+  private readonly allListeners = new Set<() => void>();
 
   getEffectiveKey = (): string | null => this.snapshot.effectiveKey;
+
+  subscribeAll = (listener: () => void): (() => void) => {
+    this.allListeners.add(listener);
+    return () => {
+      this.allListeners.delete(listener);
+    };
+  };
 
   getEffectiveSelection = (): WorkspaceRef | null => this.snapshot.effective;
 
@@ -267,6 +275,9 @@ class SidebarSelectionStoreController {
       effectiveKey: nextEffectiveKey,
     };
 
+    for (const listener of this.allListeners) {
+      listener();
+    }
     if (effectiveEqual) return;
     const changedKeys: string[] = [];
     if (prevEffectiveKey !== null) changedKeys.push(prevEffectiveKey);
@@ -1066,6 +1077,18 @@ export function useIsSidebarRowSelected(workspaceKey: string): boolean {
     () => stores.selectionStore.isKeySelected(workspaceKey),
     [stores, workspaceKey],
   );
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+/**
+ * The server of the sidebar's currently selected workspace, or null when nothing is selected.
+ * Reads through `selectionStore` (fed by `SidebarSelectionSync`) so renderers never read route
+ * selection themselves; see `switch-boundary.test.ts`.
+ */
+export function useCurrentSidebarServerId(): string | null {
+  const stores = useSidebarModelStores();
+  const subscribe = stores.selectionStore.subscribeAll;
+  const getSnapshot = stores.selectionStore.getRawServerId;
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 

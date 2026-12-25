@@ -1460,6 +1460,12 @@ export const ko: TranslationResources = {
     pinned: {
       title: "고정됨",
     },
+    inProgress: {
+      title: "진행 중",
+    },
+    recent: {
+      title: "최근",
+    },
     noProject: {
       title: "프로젝트 없음",
       createWorkspace: "프로젝트 없이 새 워크스페이스 생성",

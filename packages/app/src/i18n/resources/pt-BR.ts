@@ -1480,6 +1480,12 @@ export const ptBR: TranslationResources = {
     pinned: {
       title: "Fixados",
     },
+    inProgress: {
+      title: "Em andamento",
+    },
+    recent: {
+      title: "Recentes",
+    },
     noProject: {
       title: "Sem projeto",
       createWorkspace: "Criar um novo workspace sem projeto",

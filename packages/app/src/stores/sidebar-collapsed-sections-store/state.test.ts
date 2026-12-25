@@ -8,7 +8,9 @@ import {
   serializeCollapsedProjects,
   setProjectCollapsed,
   toggleArchivedExpanded,
+  toggleInProgressCollapsed,
   togglePinnedCollapsed,
+  toggleRecentCollapsed,
   toggleProjectCollapsed,
   toggleWorkspaceGroupCollapsed,
   toggleWorkspacesCollapsed,
@@ -20,6 +22,8 @@ function emptyState(): CollapsedProjectsState {
     collapsedWorkspaceGroupKeys: new Set(),
     collapsedPinned: false,
     collapsedWorkspaces: false,
+    collapsedInProgress: false,
+    collapsedRecent: false,
     collapsedPlugins: false,
     expandedArchived: false,
   };
@@ -44,6 +48,8 @@ describe("sidebar collapsed projects transitions", () => {
       collapsedWorkspaceGroupKeys: new Set(["running"]),
       collapsedPinned: true,
       collapsedWorkspaces: true,
+      collapsedInProgress: true,
+      collapsedRecent: false,
       collapsedPlugins: false,
       expandedArchived: true,
     };
@@ -53,6 +59,8 @@ describe("sidebar collapsed projects transitions", () => {
       collapsedWorkspaceGroupKeys: ["running"],
       collapsedPinned: true,
       collapsedWorkspaces: true,
+      collapsedInProgress: true,
+      collapsedRecent: false,
       collapsedPlugins: false,
       expandedArchived: true,
     });
@@ -71,6 +79,18 @@ describe("sidebar collapsed projects transitions", () => {
 
     const restored = mergePersistedCollapsedProjects({ collapsedWorkspaces: true }, emptyState());
     expect(restored.collapsedWorkspaces).toBe(true);
+  });
+
+  it("toggles and restores the In progress and Recent collapse flags", () => {
+    expect(toggleInProgressCollapsed(emptyState()).collapsedInProgress).toBe(true);
+    expect(toggleRecentCollapsed(emptyState()).collapsedRecent).toBe(true);
+
+    const restored = mergePersistedCollapsedProjects(
+      { collapsedInProgress: true, collapsedRecent: true },
+      emptyState(),
+    );
+    expect(restored.collapsedInProgress).toBe(true);
+    expect(restored.collapsedRecent).toBe(true);
   });
 
   it("starts with the archived group closed and remembers that it was opened", () => {
@@ -128,6 +148,8 @@ describe("sidebar collapsed sections across versions", () => {
     expect(Array.from(restored.collapsedWorkspaceGroupKeys)).toEqual(["done"]);
     expect(restored.collapsedPinned).toBe(true);
     expect(restored.collapsedWorkspaces).toBe(false);
+    expect(restored.collapsedInProgress).toBe(false);
+    expect(restored.collapsedRecent).toBe(false);
     expect(restored.expandedArchived).toBe(false);
   });
 

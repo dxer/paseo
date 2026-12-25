@@ -1442,6 +1442,12 @@ export const zhCN: TranslationResources = {
     pinned: {
       title: "已置顶",
     },
+    inProgress: {
+      title: "进行中",
+    },
+    recent: {
+      title: "最近",
+    },
     noProject: {
       title: "无项目",
       createWorkspace: "新建无项目的工作区",

@@ -1467,6 +1467,12 @@ export const ja: TranslationResources = {
     pinned: {
       title: "固定済み",
     },
+    inProgress: {
+      title: "進行中",
+    },
+    recent: {
+      title: "最近",
+    },
     noProject: {
       title: "プロジェクトなし",
       createWorkspace: "プロジェクトなしで新しいワークスペースを作成",

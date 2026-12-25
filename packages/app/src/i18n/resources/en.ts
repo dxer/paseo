@@ -1464,6 +1464,12 @@ export const en = {
     pinned: {
       title: "Pinned",
     },
+    inProgress: {
+      title: "In progress",
+    },
+    recent: {
+      title: "Recent",
+    },
     noProject: {
       title: "No project",
       createWorkspace: "Create a new workspace with no project",

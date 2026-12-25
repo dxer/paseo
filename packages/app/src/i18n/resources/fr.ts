@@ -1484,6 +1484,12 @@ export const fr: TranslationResources = {
     pinned: {
       title: "Épinglés",
     },
+    inProgress: {
+      title: "En cours",
+    },
+    recent: {
+      title: "Récents",
+    },
     noProject: {
       title: "Sans projet",
       createWorkspace: "Créer un espace de travail sans projet",

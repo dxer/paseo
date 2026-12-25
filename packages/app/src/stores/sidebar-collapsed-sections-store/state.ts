@@ -5,6 +5,8 @@ export interface CollapsedProjectsState {
   collapsedWorkspaceGroupKeys: Set<string>;
   collapsedPinned: boolean;
   collapsedWorkspaces: boolean;
+  collapsedInProgress: boolean;
+  collapsedRecent: boolean;
   /** The phone sidebar's Plugins group. */
   collapsedPlugins: boolean;
   /** The Archived group starts closed, so what is remembered is that it was opened. */
@@ -17,6 +19,8 @@ export interface PersistedCollapsedProjects {
   collapsedStatusGroupKeys?: string[];
   collapsedPinned?: boolean;
   collapsedWorkspaces?: boolean;
+  collapsedInProgress?: boolean;
+  collapsedRecent?: boolean;
   collapsedPlugins?: boolean;
   expandedArchived?: boolean;
 }
@@ -30,6 +34,8 @@ export const PersistedCollapsedProjectsSchema: z.ZodType<PersistedCollapsedProje
   collapsedStatusGroupKeys: z.array(z.string()).optional(),
   collapsedPinned: z.boolean().optional(),
   collapsedWorkspaces: z.boolean().optional(),
+  collapsedInProgress: z.boolean().optional(),
+  collapsedRecent: z.boolean().optional(),
   collapsedPlugins: z.boolean().optional(),
   expandedArchived: z.boolean().optional(),
 });
@@ -40,6 +46,14 @@ export function togglePinnedCollapsed(state: CollapsedProjectsState): CollapsedP
 
 export function toggleWorkspacesCollapsed(state: CollapsedProjectsState): CollapsedProjectsState {
   return { ...state, collapsedWorkspaces: !state.collapsedWorkspaces };
+}
+
+export function toggleInProgressCollapsed(state: CollapsedProjectsState): CollapsedProjectsState {
+  return { ...state, collapsedInProgress: !state.collapsedInProgress };
+}
+
+export function toggleRecentCollapsed(state: CollapsedProjectsState): CollapsedProjectsState {
+  return { ...state, collapsedRecent: !state.collapsedRecent };
 }
 
 export function togglePluginsCollapsed(state: CollapsedProjectsState): CollapsedProjectsState {
@@ -95,6 +109,8 @@ export function serializeCollapsedProjects(state: CollapsedProjectsState): {
   collapsedWorkspaceGroupKeys: string[];
   collapsedPinned: boolean;
   collapsedWorkspaces: boolean;
+  collapsedInProgress: boolean;
+  collapsedRecent: boolean;
   collapsedPlugins: boolean;
   expandedArchived: boolean;
 } {
@@ -103,6 +119,8 @@ export function serializeCollapsedProjects(state: CollapsedProjectsState): {
     collapsedWorkspaceGroupKeys: Array.from(state.collapsedWorkspaceGroupKeys),
     collapsedPinned: state.collapsedPinned,
     collapsedWorkspaces: state.collapsedWorkspaces,
+    collapsedInProgress: state.collapsedInProgress,
+    collapsedRecent: state.collapsedRecent,
     collapsedPlugins: state.collapsedPlugins,
     expandedArchived: state.expandedArchived,
   };
@@ -127,6 +145,8 @@ export function mergePersistedCollapsedProjects<S extends CollapsedProjectsState
   );
   const restoredPinned = persisted.collapsedPinned ?? current.collapsedPinned;
   const restoredWorkspaces = persisted.collapsedWorkspaces ?? current.collapsedWorkspaces;
+  const restoredInProgress = persisted.collapsedInProgress ?? current.collapsedInProgress;
+  const restoredRecent = persisted.collapsedRecent ?? current.collapsedRecent;
   const restoredPlugins = persisted.collapsedPlugins ?? current.collapsedPlugins;
   const restoredArchived = persisted.expandedArchived ?? current.expandedArchived;
   if (
@@ -134,6 +154,8 @@ export function mergePersistedCollapsedProjects<S extends CollapsedProjectsState
     areSetsEqual(current.collapsedWorkspaceGroupKeys, restoredWorkspaceGroups) &&
     current.collapsedPinned === restoredPinned &&
     current.collapsedWorkspaces === restoredWorkspaces &&
+    current.collapsedInProgress === restoredInProgress &&
+    current.collapsedRecent === restoredRecent &&
     current.collapsedPlugins === restoredPlugins &&
     current.expandedArchived === restoredArchived
   ) {
@@ -145,6 +167,8 @@ export function mergePersistedCollapsedProjects<S extends CollapsedProjectsState
     collapsedWorkspaceGroupKeys: restoredWorkspaceGroups,
     collapsedPinned: restoredPinned,
     collapsedWorkspaces: restoredWorkspaces,
+    collapsedInProgress: restoredInProgress,
+    collapsedRecent: restoredRecent,
     collapsedPlugins: restoredPlugins,
     expandedArchived: restoredArchived,
   };

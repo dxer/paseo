@@ -12,6 +12,7 @@ import { registerSidebarVisibleWorkspaceKeysReader } from "@/sidebar-selection";
 import { persistRowReorder, persistSectionReorder, toggleSidebarFold } from "./actions";
 import { useSidebarModelStores, useSidebarVisualSnapshot } from "./model-provider";
 import { collectVisibleKeys } from "./projection";
+import { SidebarAgentShortcuts } from "./sidebar-agent-shortcuts";
 import { SidebarSectionView, type SidebarSectionCallbacks } from "./sidebar-section";
 import { SidebarWorkspaceSwitchProvider } from "./sidebar-workspace-switch-context";
 import type { Fold, RowOrder, SectionOrder } from "./types";
@@ -107,6 +108,7 @@ export function SidebarWorkspaceList({
             testID={projection.scrollTestID}
             scrollResetKey={scrollResetVersion}
           >
+            <SidebarAgentShortcuts />
             {projection.sections.map((section) => (
               <SidebarSectionView key={section.key} section={section} callbacks={callbacks} />
             ))}

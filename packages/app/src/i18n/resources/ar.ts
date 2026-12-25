@@ -1469,6 +1469,12 @@ export const ar: TranslationResources = {
     pinned: {
       title: "المثبتة",
     },
+    inProgress: {
+      title: "قيد التقدم",
+    },
+    recent: {
+      title: "الأحدث",
+    },
     noProject: {
       title: "بلا مشروع",
       createWorkspace: "إنشاء مساحة عمل جديدة بلا مشروع",
