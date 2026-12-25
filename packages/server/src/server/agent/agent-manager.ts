@@ -836,7 +836,6 @@ export interface AgentManagerOptions {
   pluginSessions?: PluginSessionsRuntime;
   paseoToolsEnabled?: boolean;
   paseoToolCatalogFactory?: PaseoToolCatalogFactory;
-  hasActiveVoiceTools?: (agentId: string) => boolean;
   resolvePaseoToolPolicy?: (provider: AgentProvider) => ProviderPaseoToolsPolicy | undefined;
   /** Resolve project-resource trust by opaque workspace ID. Missing/error is untrusted. */
   resolveWorkspaceProjectResourceApproval?: (workspaceId: string, cwd: string) => Promise<boolean>;
@@ -1689,7 +1688,6 @@ export class AgentManager {
   private readonly pluginSessions: PluginSessionsRuntime | undefined;
   private paseoToolsEnabled = true;
   private paseoToolCatalogFactory: PaseoToolCatalogFactory | null = null;
-  private hasActiveVoiceTools: (agentId: string) => boolean = () => false;
   private readonly paseoToolPolicies = new Map<string, ProviderPaseoToolsPolicy | undefined>();
   private readonly resolvePaseoToolPolicy: (
     provider: AgentProvider,
@@ -1753,7 +1751,6 @@ export class AgentManager {
   private configurePaseoTools(options: AgentManagerOptions): void {
     this.paseoToolsEnabled = options.paseoToolsEnabled ?? true;
     this.paseoToolCatalogFactory = options.paseoToolCatalogFactory ?? null;
-    this.hasActiveVoiceTools = options.hasActiveVoiceTools ?? (() => false);
   }
 
   registerClient(provider: AgentProvider, client: AgentClient): void {
@@ -3480,8 +3477,8 @@ export class AgentManager {
   }
 
   /**
-   * Hot-reloads an active agent session, optionally with config overrides (voice-mode toggles and
-   * similar config swaps). The timeline is kept as it is. Reload agent then brings in what the
+   * Hot-reloads an active agent session, optionally with config overrides. The timeline is
+   * kept as it is. Reload agent then brings in what the
    * provider's history adds with `reconcileProviderHistory`.
    */
   reloadAgentSession(
@@ -3489,7 +3486,6 @@ export class AgentManager {
     overrides?: Partial<AgentSessionConfig>,
     options?: {
       rehydrateFromDisk?: boolean;
-      requireVoiceSpeak?: boolean;
       caller?: DaemonCaller;
     },
   ): Promise<ManagedAgent> {
@@ -4067,7 +4063,6 @@ export class AgentManager {
     overrides?: Partial<AgentSessionConfig>,
     options?: {
       rehydrateFromDisk?: boolean;
-      requireVoiceSpeak?: boolean;
       caller?: DaemonCaller;
     },
   ): Promise<{ agent: ManagedAgent; rewind: RewindSettlement }> {
@@ -4099,7 +4094,6 @@ export class AgentManager {
     overrides?: Partial<AgentSessionConfig>,
     options?: {
       rehydrateFromDisk?: boolean;
-      requireVoiceSpeak?: boolean;
       caller?: DaemonCaller;
     },
   ): Promise<{ agent: ManagedAgent; rewind: RewindSettlement }> {
@@ -4153,7 +4147,6 @@ export class AgentManager {
       launchConfig,
       launchContext,
       paseoToolsDelivery,
-      options,
     );
 
     let session: AgentSession | undefined;
@@ -4175,7 +4168,6 @@ export class AgentManager {
         ? await client.resumeSession(handle, providerLaunchConfig, launchContext)
         : await client.createSession(providerLaunchConfig, launchContext);
       await this.requireExternalMcpSupport(session, providerLaunchConfig, launchContext);
-      this.assertVoiceSpeakSupportIfRequired(session, providerLaunchConfig, launchContext, options);
       this.assertAcceptingAgentRegistrations();
 
       // Preserve existing labels and timeline during reload.
@@ -4288,7 +4280,6 @@ export class AgentManager {
     launchConfig: AgentSessionConfig,
     launchContext: AgentLaunchContext,
     paseoToolsDelivery: PaseoToolsDelivery,
-    options?: { requireVoiceSpeak?: boolean },
   ): AgentSessionConfig {
     const providerLaunchConfig = this.resolveProviderLaunchConfig(
       launchConfig,
@@ -4302,12 +4293,6 @@ export class AgentManager {
     ) {
       throw this.unsupportedMcpError(providerLaunchConfig, launchContext);
     }
-    this.assertVoiceSpeakSupportIfRequired(
-      existing.session,
-      providerLaunchConfig,
-      launchContext,
-      options,
-    );
     return providerLaunchConfig;
   }
 
@@ -8191,27 +8176,6 @@ export class AgentManager {
     return new Error(`Provider '${config.provider}' does not support MCP servers${source}`);
   }
 
-  private assertVoiceSpeakSupportIfRequired(
-    session: AgentSession,
-    launchConfig: AgentSessionConfig,
-    launchContext: AgentLaunchContext,
-    options?: { requireVoiceSpeak?: boolean },
-  ): void {
-    if (!options?.requireVoiceSpeak) {
-      return;
-    }
-    const hasNativeSpeak = launchContext.paseoTools?.tools.has("speak") === true;
-    const hasMcpSpeak =
-      Boolean(launchConfig.mcpServers?.[PASEO_MCP_SERVER_NAME]) &&
-      supportsHttpMcpServers(session.capabilities);
-    if (hasNativeSpeak || hasMcpSpeak) {
-      return;
-    }
-    throw new Error(
-      `Voice mode is unavailable for provider '${launchConfig.provider}': the session does not expose Paseo's 'speak' tool (requires native Paseo tool support or HTTP MCP server support).`,
-    );
-  }
-
   /** Initializes or preserves the agent timeline before registration. */
   private async initializeAgentTimelineForRegister(params: {
     agentId: string;
@@ -10365,25 +10329,17 @@ export class AgentManager {
   private resolveSessionToolSupport(options: {
     clientCapabilities: AgentCapabilityFlags;
     paseoToolPolicy: ProviderPaseoToolsPolicy | undefined;
-    voiceActive: boolean;
     purpose: PluginSessionOpenRequest["purpose"];
     internal?: boolean;
     hasCustomPaseoMcpServer?: boolean;
   }): {
     isInteractive: boolean;
     generalEnabled: boolean;
-    voiceActive: boolean;
     delivery: PaseoToolsDelivery;
     capabilities: PluginSessionOpenCapabilities;
   } {
-    const {
-      clientCapabilities,
-      paseoToolPolicy,
-      voiceActive,
-      purpose,
-      internal,
-      hasCustomPaseoMcpServer,
-    } = options;
+    const { clientCapabilities, paseoToolPolicy, purpose, internal, hasCustomPaseoMcpServer } =
+      options;
     const isInteractive = purpose === "interactive";
     const isInternal = internal === true;
     const generalEnabled = this.isGeneralPaseoToolsEnabled(paseoToolPolicy);
@@ -10391,8 +10347,7 @@ export class AgentManager {
     const deliversViaNative = supportsNativeTools && this.paseoToolCatalogFactory !== null;
     const deliversViaHttpMcp =
       supportsHttpMcpServers(clientCapabilities) && this.mcpBaseUrl !== null;
-    const wantsPaseoTools =
-      !isInternal && hasCustomPaseoMcpServer !== true && (generalEnabled || voiceActive);
+    const wantsPaseoTools = !isInternal && hasCustomPaseoMcpServer !== true && generalEnabled;
     let delivery: PaseoToolsDelivery = "none";
     if (wantsPaseoTools) {
       if (deliversViaNative) {
@@ -10404,7 +10359,6 @@ export class AgentManager {
     return {
       isInteractive,
       generalEnabled,
-      voiceActive,
       delivery,
       capabilities: {
         tools:
@@ -10466,7 +10420,6 @@ export class AgentManager {
     const toolSupport = this.resolveSessionToolSupport({
       clientCapabilities,
       paseoToolPolicy,
-      voiceActive: this.hasActiveVoiceTools(agentId),
       purpose,
       internal: opening?.internal,
       hasCustomPaseoMcpServer: Boolean(storedConfig.mcpServers?.[PASEO_MCP_SERVER_NAME]),
@@ -10547,7 +10500,7 @@ export class AgentManager {
     toolSupport: ReturnType<AgentManager["resolveSessionToolSupport"]>;
   }): Promise<void> {
     const { context, agentId, paseoToolPolicy, toolSupport } = options;
-    const { voiceActive, generalEnabled, delivery } = toolSupport;
+    const { delivery } = toolSupport;
     const useNativeTools = delivery === "native";
     if (
       this.paseoToolCatalogFactory &&
@@ -10557,7 +10510,6 @@ export class AgentManager {
       const catalog = await this.paseoToolCatalogFactory({
         callerAgentId: agentId,
         paseoToolPolicy,
-        ...(useNativeTools && voiceActive && !generalEnabled ? { voiceOnly: true } : {}),
       });
       if (useNativeTools) context.paseoTools = catalog;
     }

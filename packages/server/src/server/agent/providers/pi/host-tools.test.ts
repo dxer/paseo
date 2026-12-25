@@ -82,7 +82,7 @@ function createCatalog(
 }
 
 describe("serializePiPaseoTools", () => {
-  test("marks speak as direct and all other Paseo tools as deferred with object parameters", () => {
+  test("marks all Paseo tools as deferred with object parameters", () => {
     const catalog = createCatalog([
       createTool({
         name: "list_agents",
@@ -94,9 +94,9 @@ describe("serializePiPaseoTools", () => {
         },
       }),
       createTool({
-        name: "speak",
-        description: "Speak aloud to the user",
-        group: "voice",
+        name: "announce",
+        description: "Announce to the user",
+        group: "plugin",
         inputSchema: { text: z.string() },
         outputSchema: { ok: z.boolean() },
       }),
@@ -128,9 +128,9 @@ describe("serializePiPaseoTools", () => {
       },
     });
     expect(serialized[1]).toMatchObject({
-      name: "speak",
-      label: "speak",
-      exposure: "direct",
+      name: "announce",
+      label: "announce",
+      exposure: "deferred",
       parameters: {
         type: "object",
         properties: {
@@ -451,38 +451,6 @@ describe("renderPiPaseoToolsExtensionBridge", () => {
     const sections: Record<string, string> = {};
     await ext.emit("before_agent_start", { systemPromptOptions: { sections } });
     expect(sections.paseo_tools).toBeUndefined();
-  });
-
-  test("registers speak as direct and re-activates it on session_start even when previously deactivated", async () => {
-    const bridge = await startPiPaseoToolBridge({
-      catalog: createCatalog([
-        createTool({ name: "list_agents" }),
-        createTool({ name: "speak", group: "voice" }),
-      ]),
-      logger: createTestLogger(),
-    });
-    bridges.push(bridge!);
-
-    const ext = await loadPiExtensionBridge(bridge!.extensionConfig, {
-      existingTools: [{ name: "tool_search", reachesTools: () => "all" }],
-      initialActiveTools: ["read", "bash"],
-    });
-
-    const speakTool = ext.registeredTools.find((tool) => tool.name === "speak");
-    expect(speakTool?.exposure).toBe("direct");
-    expect(speakTool?.namespace).toBeUndefined();
-
-    // Simulate Pi restoring a branch where `speak` had been removed earlier, so it isn't active.
-    const piRestoredWithoutSpeak = await loadPiExtensionBridge(bridge!.extensionConfig, {
-      existingTools: [{ name: "tool_search", reachesTools: () => "all" }],
-      restoredActiveToolsBeforeSessionStart: ["read", "bash"],
-    });
-    expect(piRestoredWithoutSpeak.getActiveTools()).not.toContain("speak");
-    await piRestoredWithoutSpeak.emit("session_start");
-    expect(piRestoredWithoutSpeak.getActiveTools()).toContain("speak");
-    expect(piRestoredWithoutSpeak.getActiveTools()).toContain("tool_search");
-    expect(piRestoredWithoutSpeak.getActiveTools()).not.toContain("list_agents");
-    expect(piRestoredWithoutSpeak.setActiveCalls).toHaveLength(1);
   });
 
   test("degrades gracefully on older Pi binaries missing getAllTools or registerTool", async () => {

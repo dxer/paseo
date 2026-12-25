@@ -1,6 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import { buildVoiceModeToolPolicy } from "../../voice-config.js";
 import { EventEmitter } from "node:events";
 import { type Dirent, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
@@ -3352,41 +3351,6 @@ describe("Codex app-server provider", () => {
         },
       });
       expect(Object.keys(startConfig ?? {})).toEqual(["mcp_servers"]);
-      appServer.completeTurn();
-      appServer.assertNoErrors();
-    } finally {
-      await session.close();
-    }
-  });
-
-  test("preapproves the paseo speak tool in voice mode without restricting the server", async () => {
-    const appServer = createFakeCodexAppServer();
-    const session = await createProviderWithFakeAppServer(appServer).createSession(
-      createConfig({
-        modeId: "auto",
-        mcpServers: {
-          paseo: {
-            type: "http",
-            url: "http://127.0.0.1:6767/_internal/mcp/agents?callerAgentId=agent-1",
-          },
-        },
-        toolPolicy: buildVoiceModeToolPolicy(undefined),
-      }),
-    );
-    try {
-      await session.startTurn("say hello");
-      const threadStart = appServer.requests().find((req) => req.method === "thread/start");
-      const startConfig = (threadStart?.params as { config?: Record<string, unknown> } | undefined)
-        ?.config;
-      expect(startConfig).toEqual({
-        "mcp_servers.paseo": {
-          url: "http://127.0.0.1:6767/_internal/mcp/agents?callerAgentId=agent-1",
-          tools: { speak: { approval_mode: "approve" } },
-        },
-      });
-      expect(startConfig).not.toHaveProperty("mcp_servers");
-      expect(startConfig?.["mcp_servers.paseo"]).not.toHaveProperty("enabled_tools");
-      expect(startConfig?.["mcp_servers.paseo"]).not.toHaveProperty("default_tools_approval_mode");
       appServer.completeTurn();
       appServer.assertNoErrors();
     } finally {

@@ -28,10 +28,9 @@ import { ensureAgentLoaded, loadAgentHistory } from "./agent/agent-loading.js";
 import { AgentManagerShuttingDownError } from "./agent/agent-manager.js";
 import { generateLocalPairingOffer } from "./pairing-offer.js";
 import { ownerRequest } from "./test-utils/owner-request.js";
-import { createSpeechService, type SpeechService } from "./speech/speech-runtime.js";
 import { gate } from "./test-utils/gate.js";
 import { createTestPaseoDaemon } from "./test-utils/paseo-daemon.js";
-import { createTestAgentClient, createTestAgentClients } from "./test-utils/fake-agent-client.js";
+import { createTestAgentClients } from "./test-utils/fake-agent-client.js";
 import { DaemonClient } from "./test-utils/daemon-client.js";
 import { isPlatform } from "../test-utils/platform.js";
 import { buildServiceTunnelExposureId } from "./tunnels/index.js";
@@ -143,16 +142,6 @@ async function leavePendingHubEnrollment(
     async revoke(_input: HubRevocation): Promise<void> {},
     openSocket(_input: HubSocketCredentials, _events: HubSocketEvents): HubSocketConnection {
       return { close: () => undefined };
-    },
-  };
-}
-
-/** Speech starts last, so this fails a startup that has already done everything else. */
-function speechFailingToStart(): SpeechService {
-  return {
-    ...createSpeechService({ logger: pino({ level: "silent" }) }),
-    start: () => {
-      throw new Error("speech failed to start");
     },
   };
 }
@@ -497,16 +486,7 @@ describe("paseo daemon bootstrap", () => {
   });
 
   test("starts and serves health endpoint", async () => {
-    const daemonHandle = await createTestPaseoDaemon({
-      openai: { stt: { apiKey: "test-openai-api-key" }, tts: { apiKey: "test-openai-api-key" } },
-      speech: {
-        providers: {
-          dictationStt: { provider: "openai", explicit: true },
-          voiceStt: { provider: "openai", explicit: true },
-          voiceTts: { provider: "openai", explicit: true },
-        },
-      },
-    });
+    const daemonHandle = await createTestPaseoDaemon();
     try {
       const response = await fetch(`http://127.0.0.1:${daemonHandle.port}/api/health`, {
         headers: daemonHandle.agentMcpAuthHeader
@@ -636,14 +616,6 @@ describe("paseo daemon bootstrap", () => {
     config.agentClients = createTestAgentClients();
     config.agentStoragePath = path.join(paseoHome, "agents");
     config.isDev = true;
-    config.speech = {
-      providers: {
-        dictationStt: { provider: "local", explicit: true, enabled: false },
-        voiceTurnDetection: { provider: "local", explicit: true, enabled: false },
-        voiceStt: { provider: "local", explicit: true, enabled: false },
-        voiceTts: { provider: "local", explicit: true, enabled: false },
-      },
-    };
     const daemon = await createPaseoDaemon(config, pino({ level: "silent" }), {
       builtinPlugins: new BuiltinPluginLoader(undefined, []),
       lazyTerminalWorker: true,
@@ -834,14 +806,6 @@ describe("paseo daemon bootstrap", () => {
     const config = loadConfig(paseoHome, { env: {} });
     config.agentClients = createTestAgentClients();
     config.agentStoragePath = path.join(paseoHome, "agents");
-    config.speech = {
-      providers: {
-        dictationStt: { provider: "local", explicit: true, enabled: false },
-        voiceTurnDetection: { provider: "local", explicit: true, enabled: false },
-        voiceStt: { provider: "local", explicit: true, enabled: false },
-        voiceTts: { provider: "local", explicit: true, enabled: false },
-      },
-    };
     const daemon = await createPaseoDaemon(config, logger, {
       builtinPlugins: new BuiltinPluginLoader(undefined, []),
       lazyTerminalWorker: true,
@@ -1038,7 +1002,6 @@ describe("paseo daemon bootstrap", () => {
       relayEnabled: false,
       appBaseUrl: "https://app.paseo.sh",
       openai: undefined,
-      speech: undefined,
     };
     try {
       await expect(
@@ -1143,7 +1106,6 @@ describe("paseo daemon bootstrap", () => {
       relayUseTls: false,
       appBaseUrl: "https://app.paseo.sh",
       openai: undefined,
-      speech: undefined,
     };
     const daemon = await createPaseoDaemon(config, pino({ level: "silent" }), {
       builtinPlugins: new BuiltinPluginLoader(undefined, []),
@@ -1179,152 +1141,76 @@ describe("paseo daemon bootstrap", () => {
     }
   });
 
-  test("a failed startup keeps the resumes it had not started for the next start", async () => {
-    const paseoHomeRoot = await mkdtemp(path.join(os.tmpdir(), "paseo-resume-rollback-"));
-    // The resumed agents start git here, and Windows cannot remove the folder until it exits.
-    onTestFinished(() => rm(paseoHomeRoot, { recursive: true, force: true, maxRetries: 10 }));
+  test("stop waits for the checkout read under way", async () => {
+    const paseoHomeRoot = await mkdtemp(path.join(os.tmpdir(), "paseo-git-teardown-"));
+    onTestFinished(() => rm(paseoHomeRoot, { recursive: true, force: true }));
     const paseoHome = path.join(paseoHomeRoot, ".paseo");
-    const agentStoragePath = path.join(paseoHome, "agents");
     const createdAt = "2026-07-31T00:00:00.000Z";
-    await withHomeAgentStorage(paseoHome, async (storage) => {
-      for (let index = 0; index < 6; index++) {
-        await storage.upsert(
-          parseStoredAgentRecord({
-            id: randomUUID(),
-            provider: "codex",
-            cwd: paseoHomeRoot,
-            lastStatus: "running",
-            createdAt,
-            updatedAt: createdAt,
-          }),
-        );
-      }
-    });
-    let loading = 0;
-    const loads = gate();
-    const codex = createTestAgentClient("codex", {
-      beforeCreateSession: async () => {
-        loading += 1;
-        if (loading === 4) loads.enter();
-        await loads.released;
-      },
-    });
-    // Rollback shuts providers down, which lets the resumes it interrupted finish.
-    codex.shutdown = async () => loads.release();
+    // A stored agent gives startup a project, whose checkout it then reads in the background.
+    await withHomeAgentStorage(paseoHome, (storage) =>
+      storage.upsert(
+        parseStoredAgentRecord({
+          id: randomUUID(),
+          provider: "codex",
+          cwd: paseoHomeRoot,
+          createdAt,
+          updatedAt: createdAt,
+        }),
+      ),
+    );
+    const read = gate();
+    const disposal = gate();
     const daemon = await createPaseoDaemon(
       {
         listen: "127.0.0.1:0",
         paseoHome,
         corsAllowedOrigins: [],
         mcpEnabled: false,
-        agentClients: { ...createTestAgentClients(), codex },
-        agentStoragePath,
+        agentClients: createTestAgentClients(),
+        agentStoragePath: path.join(paseoHome, "agents"),
         relayEnabled: false,
         appBaseUrl: "https://app.paseo.sh",
-        resumeOnStartup: true,
       },
       pino({ level: "silent" }),
       {
         builtinPlugins: new BuiltinPluginLoader(undefined, []),
         lazyTerminalWorker: true,
-        speechService: speechFailingToStart(),
-        // Startup waits for this enrollment, so every resume slot is taken when it goes on.
-        hubRelationshipRemote: await leavePendingHubEnrollment(paseoHome, () => loads.entered),
+        reconciliationCheckouts: {
+          getCheckout: async (cwd, options) => {
+            options?.signal?.addEventListener("abort", () => disposal.enter());
+            await read.pass();
+            return {
+              cwd,
+              isGit: false,
+              currentBranch: null,
+              remoteUrl: null,
+              worktreeRoot: null,
+              isPaseoOwnedWorktree: false,
+              mainRepoRoot: null,
+            };
+          },
+        },
       },
     );
     onTestFinished(async () => {
-      loads.release();
-      // The failed start has already torn most of this down.
+      read.release();
       await Promise.allSettled([daemon.stop()]);
     });
+    await read.entered;
 
-    await expect(daemon.start()).rejects.toThrow("speech failed to start");
-
-    const stored = await withHomeAgentStorage(paseoHome, (storage) => storage.listAll());
-    expect(stored.filter((record) => record.resumeOnStartup)).toHaveLength(2);
+    let ended = false;
+    const teardown = (async () => {
+      await daemon.start();
+      await daemon.stop();
+      ended = true;
+    })();
+    // Teardown has asked for the read to stop. Give it time to finish if it is not waiting.
+    await disposal.entered;
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    expect(ended).toBe(false);
+    read.release();
+    await teardown;
   });
-
-  test.each(["a failed start", "stop"] as const)(
-    "%s waits for the checkout read under way",
-    async (ending) => {
-      const paseoHomeRoot = await mkdtemp(path.join(os.tmpdir(), "paseo-git-teardown-"));
-      onTestFinished(() => rm(paseoHomeRoot, { recursive: true, force: true }));
-      const paseoHome = path.join(paseoHomeRoot, ".paseo");
-      const createdAt = "2026-07-31T00:00:00.000Z";
-      // A stored agent gives startup a project, whose checkout it then reads in the background.
-      await withHomeAgentStorage(paseoHome, (storage) =>
-        storage.upsert(
-          parseStoredAgentRecord({
-            id: randomUUID(),
-            provider: "codex",
-            cwd: paseoHomeRoot,
-            createdAt,
-            updatedAt: createdAt,
-          }),
-        ),
-      );
-      const read = gate();
-      const disposal = gate();
-      const daemon = await createPaseoDaemon(
-        {
-          listen: "127.0.0.1:0",
-          paseoHome,
-          corsAllowedOrigins: [],
-          mcpEnabled: false,
-          agentClients: createTestAgentClients(),
-          agentStoragePath: path.join(paseoHome, "agents"),
-          relayEnabled: false,
-          appBaseUrl: "https://app.paseo.sh",
-        },
-        pino({ level: "silent" }),
-        {
-          builtinPlugins: new BuiltinPluginLoader(undefined, []),
-          lazyTerminalWorker: true,
-          reconciliationCheckouts: {
-            getCheckout: async (cwd, options) => {
-              options?.signal?.addEventListener("abort", () => disposal.enter());
-              await read.pass();
-              return {
-                cwd,
-                isGit: false,
-                currentBranch: null,
-                remoteUrl: null,
-                worktreeRoot: null,
-                isPaseoOwnedWorktree: false,
-                mainRepoRoot: null,
-              };
-            },
-          },
-          speechService:
-            ending === "stop"
-              ? createSpeechService({ logger: pino({ level: "silent" }) })
-              : speechFailingToStart(),
-        },
-      );
-      onTestFinished(async () => {
-        read.release();
-        await Promise.allSettled([daemon.stop()]);
-      });
-      await read.entered;
-
-      let ended = false;
-      const teardown = (async () => {
-        if (ending === "stop") {
-          await daemon.start();
-          await daemon.stop();
-        } else {
-          await expect(daemon.start()).rejects.toThrow("speech failed to start");
-        }
-        ended = true;
-      })();
-      // Teardown has asked for the read to stop. Give it time to finish if it is not waiting.
-      await disposal.entered;
-      await new Promise((resolve) => setTimeout(resolve, 1_000));
-      expect(ended).toBe(false);
-      read.release();
-      await teardown;
-    },
-  );
 
   test("stops new connections and agent registrations before closing agents", async () => {
     const shutdown = await beginDaemonShutdownWithAgentClosing();
@@ -1379,7 +1265,6 @@ export default function contribute(plugin: unknown) {
       relayEnabled: false,
       appBaseUrl: "https://app.paseo.sh",
       openai: undefined,
-      speech: undefined,
       pluginsEnabled: !isPlatform("win32"),
       plugins: isPlatform("win32")
         ? {}
@@ -1446,95 +1331,6 @@ export default function contribute(plugin: unknown) {
       expect(logs).not.toContain("test-owner-password");
       expect(logs).not.toContain("apiKey");
     } finally {
-      await daemonHandle.close();
-    }
-  });
-
-  test("starts when OpenAI speech provider is configured without credentials", async () => {
-    const paseoHomeRoot = await mkdtemp(path.join(os.tmpdir(), "paseo-openai-config-"));
-    const paseoHome = path.join(paseoHomeRoot, ".paseo");
-    await mkdir(paseoHome, { recursive: true });
-
-    const config: PaseoDaemonConfig = {
-      listen: "127.0.0.1:0",
-      paseoHome,
-      corsAllowedOrigins: [],
-      hostnames: true,
-      mcpEnabled: false,
-      mcpDebug: false,
-      agentClients: createTestAgentClients(),
-      agentStoragePath: path.join(paseoHome, "agents"),
-      relayEnabled: false,
-      appBaseUrl: "https://app.paseo.sh",
-      openai: undefined,
-      speech: {
-        providers: {
-          dictationStt: { provider: "openai", explicit: true },
-          voiceStt: { provider: "openai", explicit: true },
-          voiceTts: { provider: "openai", explicit: true },
-        },
-      },
-    };
-
-    try {
-      const daemon = await createPaseoDaemon(config, pino({ level: "silent" }), {
-        builtinPlugins: new BuiltinPluginLoader(undefined, []),
-        lazyTerminalWorker: true,
-      });
-      try {
-        await daemon.start();
-        expect(daemon.getListenTarget()).toBeDefined();
-        // Must also stop without throwing
-      } finally {
-        await daemon.stop();
-      }
-    } finally {
-      await rm(paseoHomeRoot, { recursive: true, force: true });
-    }
-  });
-
-  test("does not block daemon start on local speech model downloads", async () => {
-    const originalFetch = globalThis.fetch;
-    let releaseFetch: ((value: Response) => void) | null = null;
-    const fetchGate = new Promise<Response>((resolve) => {
-      releaseFetch = resolve;
-    });
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(() => fetchGate),
-    );
-
-    const daemonHandle = await createTestPaseoDaemon({
-      speech: {
-        providers: {
-          dictationStt: { provider: "local", explicit: true, enabled: true },
-          voiceTurnDetection: { provider: "local", explicit: true, enabled: false },
-          voiceStt: { provider: "local", explicit: true, enabled: false },
-          voiceTts: { provider: "local", explicit: true, enabled: false },
-        },
-        local: {
-          modelsDir: path.join(os.tmpdir(), `paseo-missing-models-${Date.now()}`),
-          models: {
-            dictationStt: "parakeet-tdt-0.6b-v2-int8",
-            voiceStt: "parakeet-tdt-0.6b-v2-int8",
-            voiceTts: "kokoro-en-v0_19",
-          },
-        },
-      },
-    });
-
-    try {
-      const response = await originalFetch(`http://127.0.0.1:${daemonHandle.port}/api/health`);
-      expect(response.ok).toBe(true);
-    } finally {
-      releaseFetch?.(
-        new Response(null, {
-          status: 500,
-          statusText: "test cleanup",
-        }),
-      );
-      vi.unstubAllGlobals();
-      globalThis.fetch = originalFetch;
       await daemonHandle.close();
     }
   });
@@ -1646,7 +1442,6 @@ export default function contribute(plugin: unknown) {
         relayPublicEndpoint: "127.0.0.1:9",
         appBaseUrl: "https://app.paseo.sh",
         openai: undefined,
-        speech: undefined,
       };
 
       const daemon = await createPaseoDaemon(config, logger, {

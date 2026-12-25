@@ -209,16 +209,6 @@ import {
   ScheduleUpdateResponseSchema,
 } from "./schedule/rpc-schemas.js";
 import {
-  SpeechLocalModelsDeleteRequestSchema,
-  SpeechLocalModelsDeleteResponseSchema,
-  SpeechLocalModelsDownloadRequestSchema,
-  SpeechLocalModelsDownloadResponseSchema,
-  SpeechLocalModelsListRequestSchema,
-  SpeechLocalModelsListResponseSchema,
-  SpeechSettingsPatchSchema,
-  SpeechSettingsSchema,
-} from "./speech/rpc-schemas.js";
-import {
   LoopRunRequestSchema,
   LoopListRequestSchema,
   LoopInspectRequestSchema,
@@ -418,8 +408,6 @@ export const MutableDaemonConfigSchema = z
     skills: z.object({ selection: AgentSkillSelectionSchema.optional() }).optional(),
     pluginsEnabled: z.boolean().optional(),
     plugins: z.record(PluginIdSchema, PluginSourceSchema).optional(),
-    // COMPAT(speechSettings): added in v0.12.0, optional because older daemons omit it.
-    features: SpeechSettingsSchema.optional(),
     envOverrides: z.record(z.string(), z.string()).optional(),
   })
   .passthrough();
@@ -447,7 +435,6 @@ export const MutableDaemonConfigPatchSchema = z
     agentProfiles: z.array(AgentProfileSchema).optional(),
     pluginsEnabled: z.boolean().optional(),
     plugins: z.record(PluginIdSchema, PluginSourceSchema).optional(),
-    features: SpeechSettingsPatchSchema.optional(),
   })
   .partial()
   .passthrough();
@@ -1251,20 +1238,8 @@ export type RecentProviderSessionDescriptorPayload = z.infer<
 // Session Inbound Messages (Session receives these)
 // ============================================================================
 
-export const VoiceAudioChunkMessageSchema = z.object({
-  type: z.literal("voice_audio_chunk"),
-  audio: z.string(), // base64 encoded
-  format: z.string(),
-  isLast: z.boolean(),
-});
-
 export const AbortRequestMessageSchema = z.object({
   type: z.literal("abort_request"),
-});
-
-export const AudioPlayedMessageSchema = z.object({
-  type: z.literal("audio_played"),
-  id: z.string(),
 });
 
 const AgentDirectoryFilterSchema = z.object({
@@ -1474,13 +1449,6 @@ export const WorkspaceArchiveInspectRequestSchema = z.object({
   type: z.literal("workspace.archive.inspect.request"),
   workspaceIds: z.array(z.string()),
   requestId: z.string(),
-});
-
-export const SetVoiceModeMessageSchema = z.object({
-  type: z.literal("set_voice_mode"),
-  enabled: z.boolean(),
-  agentId: z.string().optional(),
-  requestId: z.string().optional(),
 });
 
 // COMPAT(githubAttachmentKinds): legacy wire attachment retained when
@@ -2151,35 +2119,6 @@ export const WriteProjectConfigRequestMessageSchema = z.object({
   repoRoot: z.string(),
   config: PaseoConfigRawSchema,
   expectedRevision: PaseoConfigRevisionSchema.nullable(),
-});
-
-// ============================================================================
-// Dictation Streaming (lossless, resumable)
-// ============================================================================
-
-export const DictationStreamStartMessageSchema = z.object({
-  type: z.literal("dictation_stream_start"),
-  dictationId: z.string(),
-  format: z.string(), // e.g. "audio/pcm;rate=16000;bits=16"
-});
-
-export const DictationStreamChunkMessageSchema = z.object({
-  type: z.literal("dictation_stream_chunk"),
-  dictationId: z.string(),
-  seq: z.number().int().nonnegative(),
-  audio: z.string(), // base64 encoded chunk
-  format: z.string(), // e.g. "audio/pcm;rate=16000;bits=16"
-});
-
-export const DictationStreamFinishMessageSchema = z.object({
-  type: z.literal("dictation_stream_finish"),
-  dictationId: z.string(),
-  finalSeq: z.number().int().nonnegative(),
-});
-
-export const DictationStreamCancelMessageSchema = z.object({
-  type: z.literal("dictation_stream_cancel"),
-  dictationId: z.string(),
 });
 
 const GitSetupOptionsSchema = z.object({
@@ -2974,20 +2913,6 @@ export const WorkspaceArchiveUndoResponseSchema = z.object({
     workspaceId: z.string(),
     accepted: z.boolean(),
     error: z.string().nullable(),
-  }),
-});
-
-export const SetVoiceModeResponseMessageSchema = z.object({
-  type: z.literal("set_voice_mode_response"),
-  payload: z.object({
-    requestId: z.string(),
-    enabled: z.boolean(),
-    agentId: z.string().nullable(),
-    accepted: z.boolean(),
-    error: z.string().nullable(),
-    reasonCode: z.string().optional(),
-    retryable: z.boolean().optional(),
-    missingModelIds: z.array(z.string()).optional(),
   }),
 });
 
@@ -4292,9 +4217,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   HubExecutionAgentValidateRequestSchema,
   HubExecutionControlRequestSchema,
   BrowserAutomationExecuteResponseSchema,
-  VoiceAudioChunkMessageSchema,
   AbortRequestMessageSchema,
-  AudioPlayedMessageSchema,
   FetchAgentsRequestMessageSchema,
   FetchAgentHistoryRequestMessageSchema,
   FetchRecentProviderSessionsRequestMessageSchema,
@@ -4326,7 +4249,6 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   WorkspaceArchiveListRequestSchema,
   WorkspaceArchiveUndoRequestSchema,
   WorkspaceArchiveInspectRequestSchema,
-  SetVoiceModeMessageSchema,
   SendAgentMessageRequestSchema,
   AgentProviderSwitchRequestSchema,
   WaitForFinishRequestSchema,
@@ -4369,10 +4291,6 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   SetDaemonConfigRequestMessageSchema,
   ReadProjectConfigRequestMessageSchema,
   WriteProjectConfigRequestMessageSchema,
-  DictationStreamStartMessageSchema,
-  DictationStreamChunkMessageSchema,
-  DictationStreamFinishMessageSchema,
-  DictationStreamCancelMessageSchema,
   CreateAgentRequestMessageSchema,
   ListProviderModelsRequestMessageSchema,
   ListProviderModesRequestMessageSchema,
@@ -4515,9 +4433,6 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   ChatWaitRequestSchema,
   ScheduleCreateRequestSchema,
   ScheduleListRequestSchema,
-  SpeechLocalModelsListRequestSchema,
-  SpeechLocalModelsDownloadRequestSchema,
-  SpeechLocalModelsDeleteRequestSchema,
   ScheduleInspectRequestSchema,
   ScheduleLogsRequestSchema,
   SchedulePauseRequestSchema,
@@ -4559,101 +4474,7 @@ export const AssistantChunkMessageSchema = z.object({
   }),
 });
 
-export const AudioOutputMessageSchema = z.object({
-  type: z.literal("audio_output"),
-  payload: z.object({
-    audio: z.string(), // base64 encoded
-    format: z.string(),
-    id: z.string(),
-    isVoiceMode: z.boolean(), // Mode when audio was generated (for drift protection)
-    groupId: z.string().optional(), // Logical utterance id
-    chunkIndex: z.number().int().nonnegative().optional(),
-    isLastChunk: z.boolean().optional(),
-  }),
-});
-
-export const TranscriptionResultMessageSchema = z.object({
-  type: z.literal("transcription_result"),
-  payload: z.object({
-    text: z.string(),
-    language: z.string().optional(),
-    duration: z.number().optional(),
-    requestId: z.string(), // Echoed back from request for tracking
-    avgLogprob: z.number().optional(),
-    isLowConfidence: z.boolean().optional(),
-    byteLength: z.number().optional(),
-    format: z.string().optional(),
-    debugRecordingPath: z.string().optional(),
-  }),
-});
-
-export const VoiceInputStateMessageSchema = z.object({
-  type: z.literal("voice_input_state"),
-  payload: z.object({
-    isSpeaking: z.boolean(),
-  }),
-});
-
-export const DictationStreamAckMessageSchema = z.object({
-  type: z.literal("dictation_stream_ack"),
-  payload: z.object({
-    dictationId: z.string(),
-    ackSeq: z.number().int(),
-  }),
-});
-
-export const DictationStreamFinishAcceptedMessageSchema = z.object({
-  type: z.literal("dictation_stream_finish_accepted"),
-  payload: z.object({
-    dictationId: z.string(),
-    timeoutMs: z.number().int().positive(),
-  }),
-});
-
-export const DictationStreamPartialMessageSchema = z.object({
-  type: z.literal("dictation_stream_partial"),
-  payload: z.object({
-    dictationId: z.string(),
-    text: z.string(),
-  }),
-});
-
-export const DictationStreamFinalMessageSchema = z.object({
-  type: z.literal("dictation_stream_final"),
-  payload: z.object({
-    dictationId: z.string(),
-    text: z.string(),
-    debugRecordingPath: z.string().optional(),
-  }),
-});
-
-export const DictationStreamErrorMessageSchema = z.object({
-  type: z.literal("dictation_stream_error"),
-  payload: z.object({
-    dictationId: z.string(),
-    error: z.string(),
-    retryable: z.boolean(),
-    reasonCode: z.string().optional(),
-    missingModelIds: z.array(z.string()).optional(),
-    debugRecordingPath: z.string().optional(),
-  }),
-});
-
-export const ServerCapabilityStateSchema = z.object({
-  enabled: z.boolean(),
-  reason: z.string(),
-});
-
-export const ServerVoiceCapabilitiesSchema = z.object({
-  dictation: ServerCapabilityStateSchema,
-  voice: ServerCapabilityStateSchema,
-});
-
-export const ServerCapabilitiesSchema = z
-  .object({
-    voice: ServerVoiceCapabilitiesSchema.optional(),
-  })
-  .passthrough();
+export const ServerCapabilitiesSchema = z.object({}).passthrough();
 
 const ServerInfoHostnameSchema = z.unknown().transform((value): string | null => {
   if (typeof value !== "string") {
@@ -4798,8 +4619,6 @@ export const ServerInfoStatusPayloadSchema = z
         daemonConfigReload: z.boolean().optional(),
         // COMPAT(daemonPasswordManagement): added in v0.19.x, remove gate after 2027-06-15.
         daemonPasswordManagement: z.boolean().optional(),
-        // COMPAT(speechSettings): added in v0.12.0, remove gate after 2027-04-18.
-        speechSettings: z.boolean().optional(),
         // COMPAT(relayConfig): added in v0.2.6, remove gate after 2027-01-31.
         relayConfig: z.boolean().optional(),
         // COMPAT(pushTokenRevocation): added in v0.3.2, remove gate after 2027-02-10.
@@ -8924,14 +8743,6 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   AgentSkillsImportLegacySelectionResponseSchema,
   ActivityLogMessageSchema,
   AssistantChunkMessageSchema,
-  AudioOutputMessageSchema,
-  TranscriptionResultMessageSchema,
-  VoiceInputStateMessageSchema,
-  DictationStreamAckMessageSchema,
-  DictationStreamFinishAcceptedMessageSchema,
-  DictationStreamPartialMessageSchema,
-  DictationStreamFinalMessageSchema,
-  DictationStreamErrorMessageSchema,
   StatusMessageSchema,
   PongMessageSchema,
   PushUnregisterResponseSchema,
@@ -9009,7 +8820,6 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   WorkspaceMarkUnreadResponseSchema,
   SendAgentMessageResponseMessageSchema,
   AgentProviderSwitchResponseMessageSchema,
-  SetVoiceModeResponseMessageSchema,
   DaemonGetStatusResponseSchema,
   DaemonTailscaleSetResponseSchema,
   DaemonGetPairingOfferResponseSchema,
@@ -9141,9 +8951,6 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   ChatWaitResponseSchema,
   ScheduleCreateResponseSchema,
   ScheduleListResponseSchema,
-  SpeechLocalModelsListResponseSchema,
-  SpeechLocalModelsDownloadResponseSchema,
-  SpeechLocalModelsDeleteResponseSchema,
   ScheduleInspectResponseSchema,
   ScheduleLogsResponseSchema,
   SchedulePauseResponseSchema,
@@ -9165,11 +8972,7 @@ export type SessionOutboundMessage = z.infer<typeof SessionOutboundMessageSchema
 // Type exports for individual message types
 export type ActivityLogMessage = z.infer<typeof ActivityLogMessageSchema>;
 export type AssistantChunkMessage = z.infer<typeof AssistantChunkMessageSchema>;
-export type AudioOutputMessage = z.infer<typeof AudioOutputMessageSchema>;
-export type TranscriptionResultMessage = z.infer<typeof TranscriptionResultMessageSchema>;
 export type StatusMessage = z.infer<typeof StatusMessageSchema>;
-export type ServerCapabilityState = z.infer<typeof ServerCapabilityStateSchema>;
-export type ServerVoiceCapabilities = z.infer<typeof ServerVoiceCapabilitiesSchema>;
 export type ServerCapabilities = z.infer<typeof ServerCapabilitiesSchema>;
 export type ServerInfoStatusPayload = z.infer<typeof ServerInfoStatusPayloadSchema>;
 export type RpcErrorMessage = z.infer<typeof RpcErrorMessageSchema>;
@@ -9255,7 +9058,6 @@ export type SendAgentMessageResponseMessage = z.infer<typeof SendAgentMessageRes
 export type AgentProviderSwitchResponseMessage = z.infer<
   typeof AgentProviderSwitchResponseMessageSchema
 >;
-export type SetVoiceModeResponseMessage = z.infer<typeof SetVoiceModeResponseMessageSchema>;
 export type SetAgentModeResponseMessage = z.infer<typeof SetAgentModeResponseMessageSchema>;
 export type SetAgentModelResponseMessage = z.infer<typeof SetAgentModelResponseMessageSchema>;
 export type SetAgentThinkingResponseMessage = z.infer<typeof SetAgentThinkingResponseMessageSchema>;
@@ -9389,7 +9191,6 @@ export type LoopStopResponse = z.infer<typeof LoopStopResponseSchema>;
 export type ActivityLogPayload = z.infer<typeof ActivityLogPayloadSchema>;
 
 // Type exports for inbound message types
-export type VoiceAudioChunkMessage = z.infer<typeof VoiceAudioChunkMessageSchema>;
 export type FetchAgentsRequestMessage = z.infer<typeof FetchAgentsRequestMessageSchema>;
 export type FetchAgentHistoryRequestMessage = z.infer<typeof FetchAgentHistoryRequestMessageSchema>;
 export type FetchRecentProviderSessionsRequestMessage = z.infer<
@@ -9406,10 +9207,6 @@ export type AgentForkContextRequestMessage = z.infer<typeof AgentForkContextRequ
 export type SendAgentMessageRequest = z.infer<typeof SendAgentMessageRequestSchema>;
 export type AgentProviderSwitchRequest = z.infer<typeof AgentProviderSwitchRequestSchema>;
 export type WaitForFinishRequest = z.infer<typeof WaitForFinishRequestSchema>;
-export type DictationStreamStartMessage = z.infer<typeof DictationStreamStartMessageSchema>;
-export type DictationStreamChunkMessage = z.infer<typeof DictationStreamChunkMessageSchema>;
-export type DictationStreamFinishMessage = z.infer<typeof DictationStreamFinishMessageSchema>;
-export type DictationStreamCancelMessage = z.infer<typeof DictationStreamCancelMessageSchema>;
 export type CreateAgentRequestMessage = z.infer<typeof CreateAgentRequestMessageSchema>;
 export type AgentAttachment = z.infer<typeof AgentAttachmentSchema>;
 export type ForgeChangeRequestAttachment = z.infer<typeof ForgeChangeRequestAttachmentSchema>;
@@ -9745,7 +9542,6 @@ export const WSHelloMessageSchema = z.object({
   clientInfo: HelloClientInfoSchema.optional(),
   capabilities: z
     .object({
-      voice: z.boolean().optional(),
       [CLIENT_CAPS.helloRejection]: z.boolean().optional(),
       [CLIENT_CAPS.evolvableHelloRejection]: z.boolean().optional(),
       [CLIENT_CAPS.deviceAuth]: z.boolean().optional(),

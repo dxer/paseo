@@ -14,9 +14,8 @@ interface AudioProviderProps {
 }
 
 /**
- * Playback-only audio engine. Plugin `playAudio` and non-voice `audio_output`
- * messages play through this engine; capture callbacks are no-ops because
- * dictation and realtime voice capture are gone.
+ * Playback-only audio engine. Plugin `playAudio` plays through this engine;
+ * capture callbacks are no-ops because there is no audio capture anymore.
  */
 export function AudioProvider({ children }: AudioProviderProps) {
   const engineRef = useRef<AudioEngine | null>(null);

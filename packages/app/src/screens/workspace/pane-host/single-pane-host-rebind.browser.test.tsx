@@ -393,12 +393,6 @@ async function connect(
     hostname: "devbox",
     version: "0.23.0",
     features: { providersSnapshot: true, timelineRewindOperations: true, ...features },
-    capabilities: {
-      voice: {
-        dictation: { enabled: true, reason: "" },
-        voice: { enabled: false, reason: "" },
-      },
-    },
   });
   store.setViewedTimelineSync(SERVER_ID, {
     ...PENDING_VIEWED_TIMELINE,

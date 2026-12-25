@@ -5642,7 +5642,7 @@ describe("Pi native Paseo tools", () => {
           {
             name: "speak",
             description: "Speak to user",
-            group: "voice" as const,
+            group: "plugin" as const,
             scope: "agent" as const,
             permission: "agents:read" as const,
             handler: async () => ({ content: [{ type: "text", text: "spoken" }] }),
@@ -5687,7 +5687,7 @@ describe("Pi native Paseo tools", () => {
 
     expect(registered.map((tool) => ({ name: tool.name, exposure: tool.exposure }))).toEqual([
       { name: "list_agents", exposure: "deferred" },
-      { name: "speak", exposure: "direct" },
+      { name: "speak", exposure: "deferred" },
     ]);
 
     const result = await registered[0]!.execute("call-1", { includeArchived: true });

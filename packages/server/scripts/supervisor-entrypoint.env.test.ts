@@ -5,15 +5,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { expect, test } from "vitest";
 import { withDefaultThreadpoolSize } from "../src/server/daemon-threadpool.js";
 import { getPidLockInfo } from "../src/server/pid-lock.js";
-import {
-  resolveSherpaLoaderEnv,
-  sherpaLoaderEnvKey,
-} from "../src/server/speech/providers/local/sherpa/sherpa-runtime-env.js";
 import { spawnIsolatedSupervisor } from "../src/test-utils/isolated-supervisor.js";
 import { createTempDir } from "../src/test-utils/temp-dir.js";
-
-const loaderKey = sherpaLoaderEnvKey();
-const loaderEnv = resolveSherpaLoaderEnv();
 
 // Boots the real supervisor with a module preloaded into the daemon worker, and returns what that
 // module reports. The module body runs inside the worker, calls report(value), and can wait for
@@ -127,34 +120,6 @@ function threadpoolProbe(poolSize: number): string {
 }
 
 const statCompleted = process.platform === "win32" ? null : true;
-
-// Agents and terminals inherit the daemon worker's environment, so the local speech
-// runtime's library directory must stay scoped to the speech worker.
-test.runIf(loaderKey && loaderEnv)(
-  "daemon worker environment does not carry the local speech library directory",
-  async () => {
-    const env = parentEnv();
-    // Start from a parent environment that does not already list the speech library directory.
-    const envLoaderKey =
-      Object.keys(env).find((key) => key.toLowerCase() === loaderKey!.toLowerCase()) ?? loaderKey!;
-    const parentValue = (env[envLoaderKey] ?? "")
-      .split(path.delimiter)
-      .filter((entry) => entry && entry !== loaderEnv!.libDir)
-      .join(path.delimiter);
-    env[envLoaderKey] = parentValue;
-
-    const report = await reportFromDaemonWorker({
-      env,
-      workerModule: `
-        report({ value: process.env[${JSON.stringify(loaderKey)}] ?? "" });
-        process.exit(0);
-      `,
-    });
-
-    expect(report).toEqual({ value: parentValue });
-  },
-  60_000,
-);
 
 test("daemon worker runs Paseo's threadpool size and its children do not inherit it", async () => {
   const size = withDefaultThreadpoolSize({ env: {} }).UV_THREADPOOL_SIZE;

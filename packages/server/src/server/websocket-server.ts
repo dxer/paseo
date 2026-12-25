@@ -98,8 +98,6 @@ import {
   type WSHelloProofMessage,
   type WSInboundMessage,
   WSInboundMessageSchema,
-  type ServerCapabilityState,
-  type ServerCapabilities,
   type WSOutboundMessage,
   type WSTunnelHelloMessage,
   wrapSessionMessage,
@@ -196,8 +194,6 @@ import {
 } from "./push/index.js";
 import type { ScriptHealthState } from "./script-health-monitor.js";
 import type { WorkspaceScriptRuntimeStore } from "./workspace-script-runtime-store.js";
-import type { SpeechReadinessSnapshot, SpeechService } from "./speech/speech-runtime.js";
-import type { VoiceCallerContext, VoiceSpeakHandler } from "./voice-types.js";
 import {
   computeNotificationPlan,
   isPushEligibleAttentionReason,
@@ -628,71 +624,6 @@ const CLOSE_REASON_AFTER_PASSWORD_CHANGE: Record<
   removed: "Authentication required",
 };
 
-function toServerCapabilityState(params: {
-  state: SpeechReadinessSnapshot["dictation"];
-  reason: string;
-}): ServerCapabilityState {
-  const { state, reason } = params;
-  return {
-    enabled: state.enabled,
-    reason,
-  };
-}
-
-function resolveCapabilityReason(params: {
-  state: SpeechReadinessSnapshot["dictation"];
-  readiness: SpeechReadinessSnapshot;
-}): string {
-  const { state, readiness } = params;
-  if (state.available) {
-    return "";
-  }
-
-  if (readiness.voiceFeature.reasonCode === "model_download_in_progress") {
-    const baseMessage = readiness.voiceFeature.message.trim();
-    if (baseMessage.includes("Try again in a few minutes")) {
-      return baseMessage;
-    }
-    return `${baseMessage} Try again in a few minutes.`;
-  }
-
-  return state.message;
-}
-
-function buildServerCapabilities(params: {
-  readiness: SpeechReadinessSnapshot | null;
-}): ServerCapabilities | undefined {
-  const readiness = params.readiness;
-  if (!readiness) {
-    return undefined;
-  }
-  return {
-    voice: {
-      dictation: toServerCapabilityState({
-        state: readiness.dictation,
-        reason: resolveCapabilityReason({
-          state: readiness.dictation,
-          readiness,
-        }),
-      }),
-      voice: toServerCapabilityState({
-        state: readiness.realtimeVoice,
-        reason: resolveCapabilityReason({
-          state: readiness.realtimeVoice,
-          readiness,
-        }),
-      }),
-    },
-  };
-}
-
-function areServerCapabilitiesEqual(
-  current: ServerCapabilities | undefined,
-  next: ServerCapabilities | undefined,
-): boolean {
-  return JSON.stringify(current ?? null) === JSON.stringify(next ?? null);
-}
-
 function bufferFromWsData(data: Buffer | ArrayBuffer | Buffer[] | string): Buffer {
   if (typeof data === "string") return Buffer.from(data, "utf8");
   if (Array.isArray(data)) {
@@ -1034,7 +965,6 @@ export class VoiceAssistantWebSocketServer {
     max: NOTIFIED_UNREAD_FINISH_MAX_ENTRIES,
   });
   private readonly mcpBaseUrl: string | null;
-  private speech!: SpeechService | null;
   private terminalManager!: TerminalManager | null;
   private scriptRuntimeStore!: WorkspaceScriptRuntimeStore | null;
   private getDaemonTcpPort!: (() => number | null) | null;
@@ -1042,11 +972,6 @@ export class VoiceAssistantWebSocketServer {
   private resolveScriptHealth!:
     | ((workspaceId: string, scriptName: string) => ScriptHealthState | null)
     | null;
-  private dictation!: {
-    finalTimeoutMs?: number;
-  } | null;
-  private readonly voiceSpeakHandlers = new Map<string, VoiceSpeakHandler>();
-  private readonly voiceCallerContexts = new Map<string, VoiceCallerContext>();
   private readonly workspaceSetupObservation = new WorkspaceSetupObservation();
   private readonly workspaceSetupRuntime: WorkspaceSetupRuntime;
   // One lane per workspace and per checkout across the daemon, so archive, undo, and restore
@@ -1057,7 +982,6 @@ export class VoiceAssistantWebSocketServer {
   private onBranchChanged!:
     | ((workspaceId: string, oldBranch: string | null, newBranch: string | null) => void)
     | null;
-  private serverCapabilities: ServerCapabilities | undefined;
   private readonly runtimeMetrics = new WebSocketRuntimeMetricsWindow();
   private readonly monotonicNow: () => number;
   private readonly suspendGapDetector: SuspendGapDetector;
@@ -1069,7 +993,6 @@ export class VoiceAssistantWebSocketServer {
   private applicationSocketLeaseInterval: ReturnType<typeof setInterval> | null = null;
   private readonly applicationSocketLease = new ApplicationSocketLease<WebSocketLike>();
   private eventLoopDelayMonitor: ReturnType<typeof monitorEventLoopDelay> | null = null;
-  private unsubscribeSpeechReadiness: (() => void) | null = null;
   private unsubscribeDaemonConfigChange: (() => void) | null = null;
   private unsubscribePasswordChange: (() => void) | null = null;
   private unsubscribeAccessChange: (() => void) | null = null;
@@ -1120,11 +1043,7 @@ export class VoiceAssistantWebSocketServer {
     workspaceAutoName: WorkspaceAutoName,
     private readonly workspaceRuntimeStore: WorkspaceRuntimeStore,
     auth?: DaemonAuthConfig,
-    speech?: SpeechService | null,
     terminalManager?: TerminalManager | null,
-    dictation?: {
-      finalTimeoutMs?: number;
-    },
     daemonVersion?: string,
     onLifecycleIntent?: (intent: SessionLifecycleIntent) => void,
     projectRegistry?: ProjectRegistry,
@@ -1363,12 +1282,10 @@ export class VoiceAssistantWebSocketServer {
     this.passwordStore = this.resolvePasswordStore(auth, daemonConfigStore);
     this.accessService = auth?.accessService;
     this.daemonConfigStore = daemonConfigStore;
-    this.bindAuthAndConfigListeners(providerSnapshotManager, speech);
+    this.bindAuthAndConfigListeners(providerSnapshotManager);
     this.mcpBaseUrl = mcpBaseUrl;
     this.assignOptionalServices({
-      speech,
       terminalManager,
-      dictation,
       onLifecycleIntent,
       scriptRuntimeStore,
       onBranchChanged,
@@ -1380,10 +1297,6 @@ export class VoiceAssistantWebSocketServer {
       throw new Error("providerSnapshotManager is required");
     }
     this.providerSnapshotManager = providerSnapshotManager;
-    this.serverCapabilities = buildServerCapabilities({
-      readiness: this.speech?.getReadiness() ?? null,
-    });
-
     const push = initPushNotifications(
       this.logger,
       paseoHome,
@@ -1407,9 +1320,7 @@ export class VoiceAssistantWebSocketServer {
   }
 
   private assignOptionalServices(params: {
-    speech: SpeechService | null | undefined;
     terminalManager: TerminalManager | null | undefined;
-    dictation: { finalTimeoutMs?: number } | undefined;
     onLifecycleIntent: ((intent: SessionLifecycleIntent) => void) | undefined;
     scriptRuntimeStore: WorkspaceScriptRuntimeStore | null | undefined;
     onBranchChanged:
@@ -1421,7 +1332,6 @@ export class VoiceAssistantWebSocketServer {
       | ((workspaceId: string, scriptName: string) => ScriptHealthState | null)
       | undefined;
   }): void {
-    this.speech = params.speech ?? null;
     this.terminalManager = params.terminalManager ?? null;
     if (this.terminalManager) {
       this.unsubscribeTerminalActivity = this.terminalManager.subscribeTerminalActivity((event) => {
@@ -1447,7 +1357,6 @@ export class VoiceAssistantWebSocketServer {
         });
       });
     }
-    this.dictation = params.dictation ?? null;
     this.onLifecycleIntent = params.onLifecycleIntent ?? null;
     this.scriptRuntimeStore = params.scriptRuntimeStore ?? null;
     this.onBranchChanged = params.onBranchChanged ?? null;
@@ -1561,14 +1470,9 @@ export class VoiceAssistantWebSocketServer {
 
   private bindAuthAndConfigListeners(
     providerSnapshotManager: ProviderSnapshotManager | undefined,
-    speech: SpeechService | null | undefined,
   ): void {
     this.unsubscribePasswordChange = this.bindPasswordReloadListener();
     this.unsubscribeAccessChange = this.bindAccessChangeListener();
-    this.unsubscribeSpeechReadiness =
-      speech?.onReadinessChange((snapshot) => {
-        this.publishSpeechReadiness(snapshot);
-      }) ?? null;
     if (!providerSnapshotManager) {
       return;
     }
@@ -1697,19 +1601,6 @@ export class VoiceAssistantWebSocketServer {
     for (const session of this.listSessions()) {
       session.emitServerMessage(message);
     }
-  }
-
-  public publishSpeechReadiness(readiness: SpeechReadinessSnapshot | null): void {
-    this.updateServerCapabilities(buildServerCapabilities({ readiness }));
-  }
-
-  public updateServerCapabilities(capabilities: ServerCapabilities | null | undefined): void {
-    const next = capabilities ?? undefined;
-    if (areServerCapabilitiesEqual(this.serverCapabilities, next)) {
-      return;
-    }
-    this.serverCapabilities = next;
-    this.broadcastCapabilitiesUpdate();
   }
 
   public async attachExternalSocket(
@@ -1880,8 +1771,6 @@ export class VoiceAssistantWebSocketServer {
     this.connectedClientsNotifier.close();
     await this.agentMessages.close();
     await this.connectedHosts.close();
-    this.unsubscribeSpeechReadiness?.();
-    this.unsubscribeSpeechReadiness = null;
     this.unsubscribeDaemonConfigChange?.();
     this.unsubscribeDaemonConfigChange = null;
     this.unsubscribePasswordChange?.();
@@ -2549,10 +2438,6 @@ export class VoiceAssistantWebSocketServer {
       pluginRuntime: this.pluginRuntime,
       orchestrationSkills: this.orchestrationSkills,
       mcpBaseUrl: this.mcpBaseUrl,
-      stt: () => this.speech?.resolveStt() ?? null,
-      sttLanguage: this.speech?.resolveSttLanguage() ?? "en",
-      tts: () => this.speech?.resolveTts() ?? null,
-      speechModels: this.speech,
       terminalManager: this.terminalManager,
       providerSnapshotManager: this.providerSnapshotManager,
       hubExecutionAgents: options.hubExecutionAgents,
@@ -2566,34 +2451,6 @@ export class VoiceAssistantWebSocketServer {
       getDaemonTcpPort: this.getDaemonTcpPort ?? undefined,
       getDaemonTcpHost: this.getDaemonTcpHost ?? undefined,
       resolveScriptHealth: this.resolveScriptHealth ?? undefined,
-      voice: {
-        turnDetection: () => this.speech?.resolveTurnDetection() ?? null,
-      },
-      voiceBridge: {
-        registerVoiceSpeakHandler: (agentId, handler) => {
-          if (this.voiceSpeakHandlers.has(agentId))
-            throw new Error("Voice mode is already active for this agent");
-          this.voiceSpeakHandlers.set(agentId, handler);
-        },
-        unregisterVoiceSpeakHandler: (agentId) => {
-          this.voiceSpeakHandlers.delete(agentId);
-        },
-        registerVoiceCallerContext: (agentId, context) => {
-          this.voiceCallerContexts.set(agentId, context);
-        },
-        unregisterVoiceCallerContext: (agentId) => {
-          this.voiceCallerContexts.delete(agentId);
-        },
-      },
-      dictation:
-        this.dictation || this.speech
-          ? {
-              finalTimeoutMs: this.dictation?.finalTimeoutMs,
-              stt: () => this.speech?.resolveDictationStt() ?? null,
-              sttLanguage: this.speech?.resolveDictationSttLanguage(),
-              getSpeechReadiness: () => this.speech!.getReadiness(),
-            }
-          : undefined,
       serverId: this.serverId,
       daemonVersion: this.daemonVersion,
       daemonRuntimeConfig: this.daemonRuntimeConfig,
@@ -3624,7 +3481,6 @@ export class VoiceAssistantWebSocketServer {
       localCredentialAuth: connection.authMethod === "local_credential",
       ...(currentAccount ? { currentAccount } : {}),
       currentCredentialId: connection.credentialId ?? null,
-      ...(this.serverCapabilities ? { capabilities: this.serverCapabilities } : {}),
       features: {
         connectedHosts: true,
         hostMultiplexing: true,
@@ -3705,8 +3561,6 @@ export class VoiceAssistantWebSocketServer {
           : {}),
         // COMPAT(connectedClients): added in v0.19.0, remove gate after 2027-06-01.
         connectedClients: true,
-        // COMPAT(speechSettings): added in v0.12.0, remove gate after 2027-04-18.
-        speechSettings: true,
         // COMPAT(relayConfig): added in v0.2.6, remove gate after 2027-01-31.
         ...(this.advertiseRelayConfig ? { relayConfig: true } : {}),
         // COMPAT(pushTokenRevocation): added in v0.3.2, remove gate after 2027-02-10.
@@ -3949,10 +3803,6 @@ export class VoiceAssistantWebSocketServer {
         payload: this.buildServerInfoStatusPayload(connection),
       });
     }
-  }
-
-  private broadcastCapabilitiesUpdate(): void {
-    this.broadcastServerInfoUpdate();
   }
 
   private async handleSessionSetDaemonPassword(
@@ -4551,14 +4401,6 @@ export class VoiceAssistantWebSocketServer {
     await transport?.flushInbound();
     transport?.close();
     await this.detachSocket(ws, details);
-  }
-
-  public resolveVoiceSpeakHandler(callerAgentId: string): VoiceSpeakHandler | null {
-    return this.voiceSpeakHandlers.get(callerAgentId) ?? null;
-  }
-
-  public resolveVoiceCallerContext(callerAgentId: string): VoiceCallerContext | null {
-    return this.voiceCallerContexts.get(callerAgentId) ?? null;
   }
 
   private async detachSocket(ws: WebSocketLike, details: SocketDetachDetails): Promise<void> {

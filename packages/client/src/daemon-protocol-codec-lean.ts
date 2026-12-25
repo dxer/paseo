@@ -31,23 +31,10 @@ function trimOptionalString(value: unknown): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function isCapabilityState(value: unknown): boolean {
-  return isRecord(value) && typeof value.enabled === "boolean" && typeof value.reason === "string";
-}
-
 function parseServerCapabilities(
   value: unknown,
 ): ServerInfoStatusPayload["capabilities"] | undefined {
   if (!isRecord(value)) return undefined;
-  if (value.voice !== undefined) {
-    if (
-      !isRecord(value.voice) ||
-      !isCapabilityState(value.voice.dictation) ||
-      !isCapabilityState(value.voice.voice)
-    ) {
-      return undefined;
-    }
-  }
   return value as ServerInfoStatusPayload["capabilities"];
 }
 

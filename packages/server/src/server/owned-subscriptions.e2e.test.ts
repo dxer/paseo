@@ -1355,40 +1355,6 @@ test("protocol rejection is a source-only control reply on modern connections", 
   }
 });
 
-test("dictation failure belongs only to its requesting source and releases speech demand", async () => {
-  const daemon = await createTestPaseoDaemon({ mcpEnabled: false });
-  const peers: SubscriptionPeer[] = [];
-  try {
-    const requester = await SubscriptionPeer.connect(daemon.port, "speech-sources");
-    const idle = await SubscriptionPeer.connect(daemon.port, "speech-sources");
-    peers.push(requester, idle);
-    requester.send({
-      type: "dictation_stream_start",
-      dictationId: "same-dictation",
-      format: "audio/pcm;rate=16000;bits=16",
-    });
-    await expect
-      .poll(() =>
-        requester.frames.some(
-          (frame) => frame.type === "session" && frame.message.type === "dictation_stream_error",
-        ),
-      )
-      .toBe(true);
-    expect(idle.frames).toEqual([]);
-    await requester.request({ type: "diagnostics.request", requestId: "speech-producers" });
-    const report = requester.frames.flatMap((frame) =>
-      frame.type === "session" && frame.message.type === "diagnostics.response"
-        ? [frame.message.payload.diagnostic]
-        : [],
-    )[0];
-    expect(report).toContain("Registrations: 0");
-    expect(report).toContain("Producer listeners: 0");
-  } finally {
-    for (const peer of peers) peer.close();
-    await daemon.close();
-  }
-});
-
 test("a tool-only turn uses the generic finish notification", async () => {
   const daemon = await createTestPaseoDaemon({ mcpEnabled: false });
   const client = new DaemonClient({ url: `ws://127.0.0.1:${daemon.port}/ws` });

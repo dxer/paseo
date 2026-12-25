@@ -683,8 +683,6 @@ function createConformanceDeps(options?: {
     createDirectoryWorkspace: async (_cwd, title) =>
       createWorkspaceRecord({ title: title ?? "Created Workspace" }),
     emitWorkspaceUpdatesForWorkspaceIds: async () => {},
-    resolveSpeakHandler: () => async () => {},
-    enableVoiceTools: true,
     browserToolsEnabled: true,
     browserToolsBroker,
     callerAgentId: CALLER_AGENT_ID,
@@ -693,7 +691,6 @@ function createConformanceDeps(options?: {
 }
 
 const TOOL_INPUTS: Record<string, Record<string, unknown>> = {
-  speak: { text: "Hello world" },
   browser_list_hosts: {},
   browser_list_tabs: {},
   browser_new_tab: { url: "https://example.com" },

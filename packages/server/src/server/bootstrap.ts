@@ -122,11 +122,6 @@ import { createWorkspaceProvisioningService } from "./session/workspace-provisio
 import { createPaseoWorktreeWorkflow } from "./worktree-session.js";
 import { DownloadTokenStore } from "./file-download/token-store.js";
 import { formatAttachmentContentDisposition } from "./file-download/content-disposition.js";
-import type { OpenAiSpeechProviderConfig } from "./speech/providers/openai/config.js";
-import type { LocalSpeechProviderConfig } from "./speech/providers/local/config.js";
-import type { RequestedSpeechProviders } from "./speech/speech-types.js";
-import { createSpeechService, type SpeechService } from "./speech/speech-runtime.js";
-import { createSpeechSettingsOwner } from "./speech/speech-settings.js";
 import { AgentManager } from "./agent/agent-manager.js";
 import { AgentProjector } from "./agent/agent-projections.js";
 import {
@@ -170,7 +165,7 @@ import {
   type ResolvedDaemonSettings,
   type CliConfigOverrides,
 } from "./config.js";
-import { isPaseoToolPolicyEnabled, resolvePaseoToolPolicy } from "./agent/paseo-tool-policy.js";
+import { resolvePaseoToolPolicy } from "./agent/paseo-tool-policy.js";
 import { BrowserToolsBroker } from "./browser-tools/broker.js";
 import { DaemonConfigBrowserToolsPolicy } from "./browser-tools/policy.js";
 import { WorkspaceGitServiceImpl } from "./workspace-git-service.js";
@@ -364,22 +359,6 @@ function describeMcpDebugPayload(value: unknown): Record<string, unknown> {
   };
 }
 
-export type PaseoOpenAIConfig = OpenAiSpeechProviderConfig;
-export type PaseoLocalSpeechConfig = LocalSpeechProviderConfig;
-
-export interface PaseoSpeechSttLanguages {
-  dictation: string | undefined;
-  voice: string;
-}
-
-export interface PaseoSpeechConfig {
-  providers: RequestedSpeechProviders;
-  // Where local models live, whether or not a feature currently uses the local provider.
-  localModelsDir: string;
-  sttLanguages?: PaseoSpeechSttLanguages;
-  local?: PaseoLocalSpeechConfig;
-}
-
 export type DaemonLifecycleIntent =
   | {
       type: "shutdown";
@@ -448,12 +427,6 @@ export interface PaseoDaemonConfig {
   };
   appBaseUrl?: string;
   auth?: DaemonAuthConfig;
-  openai?: PaseoOpenAIConfig;
-  speech?: PaseoSpeechConfig;
-  voiceLlmProvider?: AgentProvider | null;
-  voiceLlmProviderExplicit?: boolean;
-  voiceLlmModel?: string | null;
-  dictationFinalTimeoutMs?: number;
   downloadTokenTtlMs?: number;
   agentProviderSettings?: AgentProviderRuntimeSettingsMap;
   idleRuntimeCleanup?: boolean;
@@ -505,7 +478,6 @@ export interface PaseoDaemonDependencies {
   >[0];
   builtinPlugins?: BuiltinPluginLoader;
   lazyTerminalWorker?: boolean;
-  speechService?: SpeechService;
   /** Where workspace reconciliation reads checkouts. Defaults to the daemon's Git service. */
   reconciliationCheckouts?: Pick<WorkspaceGitServiceImpl, "getCheckout">;
   getTailscaleNetwork?: () => TailscaleNetwork;
@@ -743,22 +715,9 @@ async function assemblePaseoDaemon({
   const elapsed = () => `${(performance.now() - bootstrapStart).toFixed(0)}ms`;
   const daemonVersion = config.daemonVersion ?? resolveDaemonVersion(import.meta.url);
   const initialMutableConfig = createInitialMutableDaemonConfig(config);
-  const speechService =
-    dependencies.speechService ??
-    createSpeechService({
-      logger,
-      openaiConfig: config.openai,
-      speechConfig: config.speech,
-    });
-  logger.info({ elapsed: elapsed() }, "Speech service created");
   const daemonConfigStore = new DaemonConfigStore(config.paseoHome, initialMutableConfig, logger, {
     relayEnabledMutable: config.relayEnabledMutable ?? true,
     startupPersisted: config.configReload?.startupPersisted,
-    speech: createSpeechSettingsOwner({
-      paseoHome: config.paseoHome,
-      env: resolveReloadEnv(config),
-      speechService,
-    }),
     reloadSource: {
       resolve: (persisted) => {
         const reloaded = resolveReloadableConfig(persisted, {
@@ -1281,8 +1240,6 @@ async function assemblePaseoDaemon({
     const git = daemonConfigStore.get().git;
     if (git) configureGitProcessPolicy(git);
   });
-  const hasActiveVoiceTools = (agentId: string): boolean =>
-    wsServer?.resolveVoiceCallerContext(agentId)?.enableVoiceTools === true;
   const initialAgentManagerState = providerSnapshotManager.getAgentManagerProviderState();
   const agentManager = new AgentManager({
     pluginLifecycle: pluginRuntime,
@@ -1296,7 +1253,6 @@ async function assemblePaseoDaemon({
       workspaceGitService.onWorkspaceStateMayHaveChanged(cwd);
     },
     mcpTokenRegistry: agentMcpTokens,
-    hasActiveVoiceTools,
     resolvePaseoToolPolicy: (provider) =>
       resolvePaseoToolPolicy(provider, daemonConfigStore.get().providers),
     resolveWorkspaceProjectResourceApproval: async (workspaceId, cwd) => {
@@ -1913,10 +1869,7 @@ async function assemblePaseoDaemon({
     { elapsed: elapsed() },
     `Agent registry loaded (${persistedRecordCount} record${persistedRecordCount === 1 ? "" : "s"}); agents will initialize on demand`,
   );
-  logger.info(
-    "Voice mode configured for agent-scoped resume flow (no dedicated voice assistant provider)",
-  );
-  logger.info({ elapsed: elapsed() }, "Preparing voice and MCP runtime");
+  logger.info({ elapsed: elapsed() }, "Preparing MCP runtime");
 
   /** A deleted agent's queue and subscriptions go with it, awaited before delete teardown releases its guard. */
   function connectAgentMessageLifecycle(
@@ -2072,10 +2025,6 @@ async function assemblePaseoDaemon({
     paseoHome: config.paseoHome,
     worktreesRoot: config.worktreesRoot,
     callerAgentId: runtime.callerAgentId,
-    enableVoiceTools: runtime.enableVoiceTools,
-    voiceOnly: runtime.voiceOnly,
-    resolveSpeakHandler: (agentId) => wsServer?.resolveVoiceSpeakHandler(agentId) ?? null,
-    resolveCallerContext: (agentId) => wsServer?.resolveVoiceCallerContext(agentId) ?? null,
     logger,
   });
   const createAgentToolCatalog = (runtime: PaseoToolRuntimeContext) =>
@@ -2128,11 +2077,8 @@ async function assemblePaseoDaemon({
     // 2025-era clients through its stateless legacy fallback. No per-session
     // state is retained between requests, matching the previous
     // `sessionIdGenerator: undefined` transport.
-    const createAgentMcpSession = async (
-      callerAgentId?: string,
-      options?: { voiceOnly?: boolean },
-    ) => {
-      if (callerAgentId && !options?.voiceOnly) {
+    const createAgentMcpSession = async (callerAgentId?: string) => {
+      if (callerAgentId) {
         await agentManager.refreshPluginTools(callerAgentId);
       }
       const agentMcpServer = await createAgentMcpServer(
@@ -2141,7 +2087,6 @@ async function assemblePaseoDaemon({
           paseoToolPolicy: callerAgentId
             ? agentManager.getPaseoToolPolicy(callerAgentId)
             : undefined,
-          voiceOnly: options?.voiceOnly,
         }),
       );
 
@@ -2168,9 +2113,8 @@ async function assemblePaseoDaemon({
       req: express.Request,
       res: express.Response,
     ): Promise<void> => {
-      // Authenticate before inspecting endpoint enablement or voice state so
-      // unauthenticated requests cannot probe daemon state or drop credentials
-      // to become owner callers.
+      // Authenticate before inspecting endpoint enablement so unauthenticated
+      // requests cannot probe daemon state or drop credentials to become owner callers.
       const caller = await resolveAgentMcpCaller({
         authorizationHeader: req.header("authorization"),
         queryCallerAgentId: parseQueryCallerAgentId(req.query.callerAgentId),
@@ -2198,10 +2142,7 @@ async function assemblePaseoDaemon({
       }
 
       const callerAgentId = caller.kind === "agent" ? caller.agentId : caller.callerAgentId;
-      const voiceActive = Boolean(callerAgentId && hasActiveVoiceTools(callerAgentId));
-      const isActiveLoopbackVoiceRequest =
-        voiceActive && isLoopbackRemoteAddress(req.socket.remoteAddress);
-      if (!mcpEnabled && !isActiveLoopbackVoiceRequest) {
+      if (!mcpEnabled) {
         res.status(404).json({ error: "Agent MCP endpoint disabled" });
         return;
       }
@@ -2232,11 +2173,7 @@ async function assemblePaseoDaemon({
           });
           return;
         }
-        const policy = callerAgentId ? agentManager.getPaseoToolPolicy(callerAgentId) : undefined;
-        const generalPaseoToolsEnabled =
-          mcpEnabled && agentManager.isPaseoToolsEnabled() && isPaseoToolPolicyEnabled(policy);
-        const voiceOnly = voiceActive && !generalPaseoToolsEnabled;
-        const { handler } = await createAgentMcpSession(callerAgentId, { voiceOnly });
+        const { handler } = await createAgentMcpSession(callerAgentId);
         try {
           // express.json() already consumed the stream, so hand the parsed body over.
           await toNodeHandler(handler)(
@@ -2423,11 +2360,7 @@ async function assemblePaseoDaemon({
               workspaceAutoName,
               workspaceRuntimeStore,
               daemonAuth,
-              speechService,
               terminalManager,
-              {
-                finalTimeoutMs: config.dictationFinalTimeoutMs,
-              },
               daemonVersion,
               (intent) => {
                 try {
@@ -2562,9 +2495,6 @@ async function assemblePaseoDaemon({
         }
       });
 
-      // Start speech service after listening so synchronous Sherpa native
-      // model loading doesn't block the server from accepting connections.
-      speechService.start();
       scriptHealthMonitor.start();
     } catch (error) {
       // First, as in stop(): the resumes not yet started stay owed to the next start.
@@ -2696,7 +2626,6 @@ async function assemblePaseoDaemon({
         terminalShutdownError = error;
         logger.error({ err: error }, "Terminal shutdown failed");
       }
-      await speechService.stop();
       await scheduleService.stop().catch(() => undefined);
       await relayRuntime?.stop().catch(() => undefined);
       await listeners.stop();

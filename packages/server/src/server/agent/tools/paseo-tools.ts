@@ -77,10 +77,9 @@ import {
 import { createWorkspaceArchive, type WorkspaceArchive } from "../../workspace-archive/index.js";
 import { createAgentCommand } from "../create-agent/create.js";
 import { inheritWorkspaceBackground } from "../create-agent/intent.js";
-import type { VoiceCallerContext, VoiceSpeakHandler } from "../../voice-types.js";
 import type { FirstAgentContext } from "../../messages.js";
 import { everyMsToFiveFieldCron } from "@getpaseo/protocol/schedule/cadence";
-import { expandUserPath, isSameOrDescendantPath, resolvePathFromBase } from "../../path-utils.js";
+import { expandUserPath, resolvePathFromBase } from "../../path-utils.js";
 import type { TerminalManager } from "../../../terminal/terminal-manager.js";
 import { encodeTerminalKeyInput } from "@getpaseo/protocol/terminal-key-input";
 import { TerminalInputModeTracker } from "@getpaseo/protocol/terminal-input-mode";
@@ -242,14 +241,6 @@ export interface PaseoToolHostDependencies {
    * Used for cwd/mode inheritance when agents spawn child agents.
    */
   callerAgentId?: string;
-  /**
-   * Optional resolver for session-bound speak handlers.
-   * Used by hidden voice agents to narrate through daemon-managed TTS.
-   */
-  resolveSpeakHandler?: (callerAgentId: string) => VoiceSpeakHandler | null;
-  resolveCallerContext?: (callerAgentId: string) => VoiceCallerContext | null;
-  enableVoiceTools?: boolean;
-  voiceOnly?: boolean;
   logger: Logger;
 }
 
@@ -262,9 +253,6 @@ interface ProviderSummary {
   status: string;
   error?: string;
 }
-
-// MCP clients time out a silent tool call after 60 s, so progress goes out well inside that.
-const SPEAK_PROGRESS_INTERVAL_MS = 10_000;
 
 const FULL_AGENT_UUID_PATTERN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -766,13 +754,10 @@ function createToolCatalog(
     providerSnapshotManager,
     daemonConfigStore,
     callerAgentId,
-    resolveSpeakHandler,
-    resolveCallerContext,
     logger,
   } = options;
   const childLogger = logger.child({ module: "agent", component: "paseo-tool-catalog" });
   const agentProjector = new AgentProjector({ agentManager, providerSnapshotManager });
-  const callerContext = callerAgentId ? (resolveCallerContext?.(callerAgentId) ?? null) : null;
   const callerPolicy = createAgentCallerPolicy({
     callerAgentId,
     serverId: options.serverId,
@@ -911,7 +896,6 @@ function createToolCatalog(
     callerAgentId,
     caller: () => resolveCallerAgent(),
     callerPolicy,
-    lockedCwd: callerContext?.lockedCwd,
     hosts: () => {
       if (!options.hosts) throw new Error("Connected hosts are not configured");
       return options.hosts();
@@ -946,8 +930,7 @@ function createToolCatalog(
     if (!isToolAllowedInScope(metadata.scope, scope)) {
       return;
     }
-    // Voice mode delivers `speak` on its own, whether or not agent tools are enabled.
-    if (scope === "agent" && !toolsConfig.enabled && metadata.group !== "voice") {
+    if (scope === "agent" && !toolsConfig.enabled) {
       return;
     }
     if (isBuiltInToolGroup(metadata.group) && !toolsConfig.groups[metadata.group]) {
@@ -1153,8 +1136,7 @@ function createToolCatalog(
       return resolveChildAgentCwd({
         parentCwd: callerAgent.cwd,
         requestedCwd,
-        lockedCwd: callerContext?.lockedCwd,
-        allowCustomCwd: callerContext?.allowCustomCwd ?? true,
+        allowCustomCwd: true,
       });
     }
 
@@ -1587,60 +1569,6 @@ function createToolCatalog(
   type LegacyAgentToAgentCreateAgentArgs = z.infer<typeof legacyAgentToAgentCreateAgentArgsSchema>;
   type TopLevelCreateAgentArgs = z.infer<typeof canonicalTopLevelCreateAgentArgsSchema>;
   type LegacyTopLevelCreateAgentArgs = z.infer<typeof legacyTopLevelCreateAgentArgsSchema>;
-
-  if (options.voiceOnly || options.enableVoiceTools || callerContext?.enableVoiceTools) {
-    registerTool(
-      "speak",
-      {
-        title: "Speak",
-        description:
-          "Speak text to the user via daemon-managed voice output. Blocks until playback completes.",
-        inputSchema: {
-          text: z
-            .string()
-            .trim()
-            .min(1, "text is required")
-            .max(4000, "text must be 4000 characters or fewer"),
-        },
-        outputSchema: {
-          ok: z.boolean(),
-        },
-      },
-      async (args, context) => {
-        if (!callerAgentId) {
-          throw new PaseoToolInputError("speak is only available to agent-scoped tool sessions");
-        }
-        const handler = resolveSpeakHandler?.(callerAgentId) ?? null;
-        if (!handler) {
-          throw new PaseoToolInputError(
-            `No speak handler registered for your session '${callerAgentId}'`,
-          );
-        }
-        // The call blocks until the audio finishes. MCP clients give up on a silent call
-        // after their tool timeout (60 s for Claude Code and Pi), so report progress meanwhile.
-        const progressTimer = context.notifyProgress
-          ? setInterval(context.notifyProgress, SPEAK_PROGRESS_INTERVAL_MS)
-          : undefined;
-        try {
-          await handler({
-            text: args.text,
-            callerAgentId,
-            signal: context?.signal,
-          });
-        } finally {
-          clearInterval(progressTimer);
-        }
-        return {
-          content: [],
-          structuredContent: ensureValidJson({ ok: true }),
-        };
-      },
-    );
-  }
-
-  if (options.voiceOnly) {
-    return toCatalog();
-  }
 
   if (options.browserToolsBroker) {
     registerBrowserTools({
@@ -2185,7 +2113,6 @@ function createToolCatalog(
           background: parsedArgs.background,
           detached,
           callerAgentId,
-          callerContext,
           caller: resolveToolCaller(),
         },
       );
@@ -2446,12 +2373,6 @@ function createToolCatalog(
       const cwd = workspace.cwd
         ? resolveScopedCwd(workspace.cwd, { required: true })
         : existingWorkspace.cwd;
-      const lockedCwd = callerContext?.lockedCwd?.trim();
-      if (lockedCwd && !isSameOrDescendantPath(expandUserPath(lockedCwd), cwd)) {
-        throw new PaseoToolInputError(
-          `Workspace ${workspace.workspaceId} is outside the allowed cwd`,
-        );
-      }
       return {
         cwd,
         workspaceId: workspace.workspaceId,
@@ -2669,9 +2590,6 @@ function createToolCatalog(
     targetWaitingOn: number;
     initialState: InitialTargetState;
   }> {
-    if (callerContext?.lockedCwd) {
-      throw new PaseoToolInputError("This caller is restricted to its local working directory");
-    }
     if (!options.hosts) {
       throw new Error("Connected hosts are not configured");
     }

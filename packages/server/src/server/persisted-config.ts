@@ -72,17 +72,9 @@ const LogConfigSchema = z
   })
   .strict();
 
-const LocalSpeechProviderSchema = z
-  .object({
-    modelsDir: z.string().min(1).optional(),
-  })
-  .strict();
-
-const ProvidersSchema = z
-  .object({
-    local: LocalSpeechProviderSchema.optional(),
-  })
-  .strict();
+// Legacy provider settings from the removed speech subsystem (local/openai) pass through
+// untyped and are ignored, so older config files remain loadable.
+const ProvidersSchema = z.object({}).passthrough();
 
 const WorktreesConfigSchema = z
   .object({
@@ -98,84 +90,6 @@ const BcryptHashSchema = z.string().regex(/^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/
 const DaemonAuthSchema = z
   .object({
     password: BcryptHashSchema.optional(),
-  })
-  .strict();
-
-const SpeechProviderIdSchema = z
-  .string()
-  .trim()
-  .toLowerCase()
-  .pipe(z.enum(["openai", "local"]));
-
-const SpeechModelSchema = z.string().min(1).optional();
-const OpenAiConnectionFields = {
-  apiKey: z.string().trim().min(1).optional(),
-  baseUrl: z.string().trim().min(1).optional(),
-};
-
-export const SpeechSttConfigSchema = z.discriminatedUnion("provider", [
-  z
-    .object({
-      provider: z.literal("local"),
-      model: SpeechModelSchema,
-      language: z.string().trim().min(1).optional(),
-    })
-    .strict(),
-  z
-    .object({
-      provider: z.literal("openai"),
-      ...OpenAiConnectionFields,
-      model: SpeechModelSchema,
-      language: z.string().trim().min(1).optional(),
-      confidenceThreshold: z.number().optional(),
-    })
-    .strict(),
-]);
-
-export const SpeechTtsConfigSchema = z.discriminatedUnion("provider", [
-  z
-    .object({
-      provider: z.literal("local"),
-      model: SpeechModelSchema,
-      speakerId: z.number().int().optional(),
-      speed: z.number().optional(),
-    })
-    .strict(),
-  z
-    .object({
-      provider: z.literal("openai"),
-      ...OpenAiConnectionFields,
-      model: SpeechModelSchema,
-      voice: z.string().trim().min(1).optional(),
-    })
-    .strict(),
-]);
-
-const FeatureDictationSchema = z
-  .object({
-    enabled: z.boolean().optional(),
-    stt: SpeechSttConfigSchema.optional(),
-  })
-  .strict();
-
-const FeatureVoiceModeSchema = z
-  .object({
-    enabled: z.boolean().optional(),
-    llm: z
-      .object({
-        provider: z.string().optional(),
-        model: z.string().min(1).optional(),
-      })
-      .strict()
-      .optional(),
-    stt: SpeechSttConfigSchema.optional(),
-    turnDetection: z
-      .object({
-        provider: SpeechProviderIdSchema.optional(),
-      })
-      .strict()
-      .optional(),
-    tts: SpeechTtsConfigSchema.optional(),
   })
   .strict();
 
@@ -463,11 +377,11 @@ export const PersistedConfigSchema = z
       .optional(),
     features: z
       .object({
-        dictation: FeatureDictationSchema.optional(),
-        voiceMode: FeatureVoiceModeSchema.optional(),
         webUi: FeatureWebUiSchema.optional(),
       })
-      .strict()
+      // Legacy feature keys from the removed speech subsystem pass through untyped and are
+      // ignored, so older config files remain loadable.
+      .passthrough()
       .optional(),
 
     log: LogConfigSchema.optional(),
@@ -518,88 +432,6 @@ function isConfigRecord(value: unknown): value is Record<string, unknown> {
 
 function configRecord(value: unknown): Record<string, unknown> | undefined {
   return isConfigRecord(value) ? value : undefined;
-}
-
-// COMPAT(speechProviderConfig): added in v0.12.0, remove after 2027-04-26.
-// Fold shared credentials once at the file boundary; consumers see only the strict
-// per-site shape. Never include credential values in diagnostics.
-function normalizeSpeechProviderConfig(parsed: unknown, logger?: LoggerLike): unknown {
-  if (!isConfigRecord(parsed)) return parsed;
-  const root = structuredClone(parsed);
-  const providers = configRecord(root.providers);
-  const legacy = configRecord(providers?.openai);
-  const features = configRecord(root.features);
-  const foldedKeys = new Set<string>();
-  for (const [feature, kind] of [
-    ["dictation", "stt"],
-    ["voiceMode", "stt"],
-    ["voiceMode", "tts"],
-  ] as const) {
-    const site = configRecord(configRecord(features?.[feature])?.[kind]);
-    if (site) normalizeSpeechSite(site, kind, legacy, foldedKeys);
-  }
-  if (legacy) warnDiscardedSpeechKeys(legacy, foldedKeys, logger);
-  if (providers) {
-    delete providers.openai;
-    const local = configRecord(providers.local);
-    if (local) delete local.autoDownload;
-  }
-  return root;
-}
-
-function normalizeSpeechSite(
-  site: Record<string, unknown>,
-  kind: "stt" | "tts",
-  legacy: Record<string, unknown> | undefined,
-  foldedKeys: Set<string>,
-) {
-  site.provider =
-    typeof site.provider === "string"
-      ? site.provider.trim().toLowerCase()
-      : (site.provider ?? "local");
-  if (kind === "stt" && site.provider === "local") {
-    delete site.confidenceThreshold;
-  }
-  if (kind === "tts") {
-    if (site.provider === "local") delete site.voice;
-    if (site.provider === "openai") {
-      delete site.speakerId;
-      delete site.speed;
-    }
-  }
-  if (site.provider !== "openai" || !legacy) return;
-  const endpoint = configRecord(legacy[kind]);
-  for (const field of ["apiKey", "baseUrl"] as const) {
-    if (site[field] !== undefined) continue;
-    if (endpoint?.[field] !== undefined) {
-      site[field] = endpoint[field];
-      foldedKeys.add(`providers.openai.${kind}.${field}`);
-    } else if (legacy[field] !== undefined) {
-      site[field] = legacy[field];
-      foldedKeys.add(`providers.openai.${field}`);
-    }
-  }
-}
-
-function warnDiscardedSpeechKeys(
-  legacy: Record<string, unknown>,
-  foldedKeys: Set<string>,
-  logger?: LoggerLike,
-) {
-  const keys = [
-    ["providers.openai.apiKey", legacy.apiKey],
-    ...["stt", "tts"].map((kind) => [
-      `providers.openai.${kind}.apiKey`,
-      configRecord(legacy[kind])?.apiKey,
-    ]),
-  ] as const;
-  for (const [keyPath, key] of keys) {
-    if (key && typeof keyPath === "string" && !foldedKeys.has(keyPath)) {
-      const message = `Dropped ${keyPath}: no use site in config.json selects OpenAI; re-enter it when selecting OpenAI.`;
-      if (logger?.warn) logger.warn(message);
-      else console.warn(message);
-    }
-  }
 }
 
 export function loadPersistedConfig(paseoHome: string, logger?: LoggerLike): PersistedConfig {
@@ -689,7 +521,7 @@ export function readPersistedConfig(
 export function parsePersistedConfigFile(
   configPath: string,
   raw: string,
-  logger?: LoggerLike,
+  _logger?: LoggerLike,
 ): PersistedConfig {
   let parsed: unknown;
   try {
@@ -701,7 +533,7 @@ export function parsePersistedConfigFile(
     });
   }
 
-  const result = PersistedConfigSchema.safeParse(normalizeSpeechProviderConfig(parsed, logger));
+  const result = PersistedConfigSchema.safeParse(parsed);
   if (!result.success) {
     const issues = result.error.issues
       .map((i) => `  - ${i.path.join(".")}: ${i.message}`)

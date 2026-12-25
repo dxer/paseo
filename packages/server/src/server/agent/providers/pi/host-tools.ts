@@ -11,7 +11,7 @@ import {
 import { PaseoToolInputError, type PaseoToolCatalog } from "../../tools/types.js";
 
 const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
-const DIRECT_PASEO_TOOL_NAMES = new Set(["speak"]);
+const DIRECT_PASEO_TOOL_NAMES = new Set<string>();
 
 export const PI_PASEO_TOOL_NAMESPACE = {
   name: "paseo",

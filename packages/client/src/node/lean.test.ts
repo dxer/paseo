@@ -132,10 +132,6 @@ describe("leanProtocolCodec", () => {
         desktopManaged: false,
         features: { ownedSubscriptions: true, relayProtectedSecurity: true },
         capabilities: {
-          voice: {
-            dictation: { enabled: true, reason: "ok" },
-            voice: { enabled: false, reason: "disabled" },
-          },
           extraCapability: true,
         },
         extraField: "kept",
@@ -145,7 +141,7 @@ describe("leanProtocolCodec", () => {
         serverId: "srv_minimal",
         hostname: "   ",
         version: null,
-        capabilities: { voice: { dictation: "bad" } },
+        capabilities: "bad",
       },
     ];
     for (const payload of validCases) {

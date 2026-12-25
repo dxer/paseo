@@ -35,11 +35,6 @@ export interface AgentProviderDefinition {
   catalogRefresh?: ProviderCatalogRefreshMode;
   defaultModeId: string | null;
   modes: AgentProviderModeDefinition[];
-  voice?: {
-    enabled: boolean;
-    defaultModeId: string;
-    defaultModel?: string;
-  };
 }
 
 const CLAUDE_MODES: AgentProviderModeDefinition[] = [
@@ -228,11 +223,6 @@ export const AGENT_PROVIDER_DEFINITIONS: AgentProviderDefinition[] = [
     docsUrl: "https://paseo.sh/docs/supported-providers/claude-code",
     defaultModeId: "auto",
     modes: CLAUDE_MODES,
-    voice: {
-      enabled: true,
-      defaultModeId: "default",
-      defaultModel: "haiku",
-    },
   },
   {
     id: "codex",
@@ -241,11 +231,6 @@ export const AGENT_PROVIDER_DEFINITIONS: AgentProviderDefinition[] = [
     docsUrl: "https://paseo.sh/docs/supported-providers/codex",
     defaultModeId: "auto-review",
     modes: CODEX_MODES,
-    voice: {
-      enabled: true,
-      defaultModeId: "auto",
-      defaultModel: "gpt-5.4-mini",
-    },
   },
   {
     id: "copilot",
@@ -266,10 +251,6 @@ export const AGENT_PROVIDER_DEFINITIONS: AgentProviderDefinition[] = [
     // itself decide (see normalizeOpenCodeModeId in opencode-agent.ts).
     defaultModeId: null,
     modes: OPENCODE_MODES,
-    voice: {
-      enabled: true,
-      defaultModeId: "build",
-    },
   },
   {
     id: "pi",

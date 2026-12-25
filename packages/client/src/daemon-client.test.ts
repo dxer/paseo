@@ -7767,96 +7767,6 @@ test("imports an agent by provider handle id", async () => {
   });
 });
 
-test("uses server-provided dictation finish timeout budget", async () => {
-  useHeartbeatClock();
-  const logger = createMockLogger();
-  const mock = createMockTransport();
-
-  const client = new DaemonClient({
-    url: "ws://test",
-    clientId: "clsk_unit_test",
-    logger,
-    reconnect: { enabled: false },
-    transportFactory: () => mock.transport,
-  });
-  clients.push(client);
-
-  const connectPromise = client.connect();
-  mock.triggerOpen();
-  await connectPromise;
-
-  const finishPromise = client.finishDictationStream("dict-1", 0);
-  const finishError = finishPromise.then(
-    () => null,
-    (error) => error,
-  );
-
-  expect(mock.sent).toHaveLength(1);
-  mock.triggerMessage(
-    wrapSessionMessage({
-      type: "dictation_stream_finish_accepted",
-      payload: {
-        dictationId: "dict-1",
-        timeoutMs: 100,
-      },
-    }),
-  );
-
-  await vi.advanceTimersByTimeAsync(5_101);
-  const error = await finishError;
-  expect(error).toBeInstanceOf(Error);
-  if (error instanceof Error) {
-    expect(error.message).toContain("Timeout waiting for dictation finalization (5100ms)");
-  }
-
-  vi.useRealTimers();
-});
-
-test("resolves dictation finish when final arrives after finish accepted", async () => {
-  const logger = createMockLogger();
-  const mock = createMockTransport();
-
-  const client = new DaemonClient({
-    url: "ws://test",
-    clientId: "clsk_unit_test",
-    logger,
-    reconnect: { enabled: false },
-    transportFactory: () => mock.transport,
-  });
-  clients.push(client);
-
-  const connectPromise = client.connect();
-  mock.triggerOpen();
-  await connectPromise;
-
-  const finishPromise = client.finishDictationStream("dict-2", 1);
-  expect(mock.sent).toHaveLength(1);
-
-  mock.triggerMessage(
-    wrapSessionMessage({
-      type: "dictation_stream_finish_accepted",
-      payload: {
-        dictationId: "dict-2",
-        timeoutMs: 1000,
-      },
-    }),
-  );
-  mock.triggerMessage(
-    wrapSessionMessage({
-      type: "dictation_stream_final",
-      payload: {
-        dictationId: "dict-2",
-        text: "hello",
-      },
-    }),
-  );
-
-  await expect(finishPromise).resolves.toEqual({
-    dictationId: "dict-2",
-    text: "hello",
-  });
-});
-
 test("cancels waiters when send fails (no leaked timeouts)", async () => {
   useHeartbeatClock();
   const logger = createMockLogger();
@@ -11734,7 +11644,7 @@ test.each([FileTransferOpcode.FileBegin, FileTransferOpcode.FileChunk, FileTrans
   },
 );
 
-test.each(["latency", "dictation start", "dictation finish"])(
+test.each(["latency"])(
   "queued control send rejection reaches its caller (%s)",
   async (operation) => {
     const mock = createMockTransport();
@@ -11763,9 +11673,6 @@ test.each(["latency", "dictation start", "dictation finish"])(
     const first = client.sendHostFrame("route", new Uint8Array([1]));
     let result: Promise<unknown>;
     if (operation === "latency") result = client.measureLatency({ timeoutMs: 1000 });
-    else if (operation === "dictation start")
-      result = client.startDictationStream("dictation", "pcm");
-    else result = client.finishDictationStream("dictation", 0);
     const rejected = expect(result).rejects.toThrow("control capacity");
     drain();
     await first;

@@ -25,9 +25,6 @@ export function isToolAllowedInScope(
 }
 
 export const BUILTIN_TOOL_METADATA = {
-  // Voice (internal session-attached)
-  speak: { group: "voice", scope: "agent", permission: "workspace.write" },
-
   // Browser automation (opt-in group, bound to agent workspace)
   browser_list_hosts: { group: "browser", scope: "agent", permission: "workspace.read" },
   browser_list_tabs: { group: "browser", scope: "agent", permission: "workspace.read" },

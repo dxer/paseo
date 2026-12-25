@@ -109,7 +109,6 @@ describe("Paseo Tool Registry grouping, scope, and permission metadata", () => {
     const catalog = createPaseoToolCatalog(
       createMinimalDeps({
         callerAgentId: "agent-1",
-        enableVoiceTools: true,
         toolsConfig: {
           enabled: true,
           groups: {
@@ -124,14 +123,9 @@ describe("Paseo Tool Registry grouping, scope, and permission metadata", () => {
 
     expect(catalog.tools.size).toBeGreaterThan(45);
     for (const tool of catalog.tools.values()) {
-      expect([
-        "orchestration",
-        "schedules",
-        "changeRequests",
-        "browser",
-        "voice",
-        "plugin",
-      ]).toContain(tool.group);
+      expect(["orchestration", "schedules", "changeRequests", "browser", "plugin"]).toContain(
+        tool.group,
+      );
       expect(["agent", "top-level", "both"]).toContain(tool.scope);
       expect(validPermissions.has(tool.permission)).toBe(true);
     }
@@ -181,11 +175,6 @@ describe("Paseo Tool Registry grouping, scope, and permission metadata", () => {
       scope: "agent",
       permission: "workspace.write",
     });
-    expect(catalog.getTool("speak")).toMatchObject({
-      group: "voice",
-      scope: "agent",
-      permission: "workspace.write",
-    });
     expect(catalog.getTool("demo_plugin_tool")).toMatchObject({
       group: "plugin",
       scope: "agent",
@@ -221,11 +210,10 @@ describe("Paseo Tool Registry grouping, scope, and permission metadata", () => {
     expect(catalog.getTool("demo_plugin_tool")).toBeDefined();
   });
 
-  test("keeps voice speak tool and plugin tools available when all built-in groups are disabled", () => {
+  test("keeps only plugin tools available when all built-in groups are disabled", () => {
     const catalog = createPaseoToolCatalog(
       createMinimalDeps({
         callerAgentId: "agent-1",
-        enableVoiceTools: true,
         toolsConfig: {
           enabled: true,
           groups: {
@@ -238,14 +226,13 @@ describe("Paseo Tool Registry grouping, scope, and permission metadata", () => {
       }),
     );
 
-    expect([...catalog.tools.keys()].sort()).toEqual(["demo_plugin_tool", "speak"]);
+    expect([...catalog.tools.keys()].sort()).toEqual(["demo_plugin_tool"]);
   });
 
-  test("keeps only speak for an active voice session when master tools.enabled is false", () => {
+  test("keeps no tools for an agent session when master tools.enabled is false", () => {
     const catalog = createPaseoToolCatalog(
       createMinimalDeps({
         callerAgentId: "agent-1",
-        enableVoiceTools: true,
         toolsConfig: {
           enabled: false,
           groups: {
@@ -258,13 +245,12 @@ describe("Paseo Tool Registry grouping, scope, and permission metadata", () => {
       }),
     );
 
-    expect([...catalog.tools.keys()]).toEqual(["speak"]);
+    expect([...catalog.tools.keys()]).toEqual([]);
   });
 
   test("top-level catalog excludes agent-only tools and supports permission filtering for external MCP", () => {
     const fullTopLevel = createPaseoToolCatalog(
       createMinimalDeps({
-        enableVoiceTools: true,
         toolsConfig: {
           enabled: true,
           groups: {
@@ -316,7 +302,6 @@ describe("Paseo Tool Registry grouping, scope, and permission metadata", () => {
     const catalog = createPaseoToolCatalog(
       createMinimalDeps({
         callerAgentId: "agent-1",
-        enableVoiceTools: true,
         browserToolsEnabled: true,
         toolsConfig: {
           enabled: true,

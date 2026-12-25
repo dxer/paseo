@@ -3680,16 +3680,16 @@ describe("create_agent MCP tool", () => {
     expect(parsed.success).toBe(true);
   });
 
-  it("allows caller agents to override cwd and applies caller context labels", async () => {
+  it("allows caller agents to override cwd and applies parent labels", async () => {
     const { agentManager, agentStorage, spies } = createTestDeps();
     const baseDir = await mkdtemp(join(tmpdir(), "paseo-mcp-test-"));
     const subdir = join(baseDir, "subdir");
     await mkdir(subdir, { recursive: true });
     spies.agentManager.getAgent.mockReturnValue({
-      id: "voice-agent",
-      config: { title: "Voice" },
+      id: "parent-agent",
+      config: { title: "Parent" },
       cwd: baseDir,
-      workspaceId: "wks_voice",
+      workspaceId: "wks_parent",
       provider: "codex",
       currentModeId: "full-access",
     } as ManagedAgent);
@@ -3706,11 +3706,7 @@ describe("create_agent MCP tool", () => {
       agentManager,
       agentStorage,
       providerSnapshotManager: createOpenCodeManager().manager,
-      callerAgentId: "voice-agent",
-      resolveCallerContext: () => ({
-        childAgentDefaultLabels: { source: "voice" },
-        allowCustomCwd: true,
-      }),
+      callerAgentId: "parent-agent",
       logger,
     });
 
@@ -3729,10 +3725,9 @@ describe("create_agent MCP tool", () => {
       undefined,
       expect.objectContaining({
         labels: {
-          [PARENT_AGENT_ID_LABEL]: "voice-agent",
-          source: "voice",
+          [PARENT_AGENT_ID_LABEL]: "parent-agent",
         },
-        workspaceId: "wks_voice",
+        workspaceId: "wks_parent",
         background: false,
       }),
     );
@@ -8558,107 +8553,6 @@ describe("provider MCP tools", () => {
     await expect(tool.handler({ provider: "codex", cwd: "~/repo" })).rejects.toThrow(
       "Provider 'codex' is disabled",
     );
-  });
-});
-
-describe("speak MCP tool", () => {
-  const logger = createTestLogger();
-
-  it("invokes registered speak handler for caller agent", async () => {
-    const { agentManager, agentStorage } = createTestDeps();
-    const speak = vi.fn().mockResolvedValue(undefined);
-    const server = await createAgentMcpServer({
-      agentManager,
-      agentStorage,
-      providerSnapshotManager: createOpenCodeManager().manager,
-      callerAgentId: "voice-agent-1",
-      enableVoiceTools: true,
-      resolveSpeakHandler: () => speak,
-      logger,
-    });
-    const tool = registeredTool(server, "speak");
-    expect(tool).toBeDefined();
-
-    await tool.handler({ text: "Hello from voice agent." });
-    expect(speak).toHaveBeenCalledWith(
-      expect.objectContaining({
-        text: "Hello from voice agent.",
-        callerAgentId: "voice-agent-1",
-      }),
-    );
-  });
-
-  it("keeps a client with a 60 s tool timeout waiting while playback blocks the call", async () => {
-    vi.useFakeTimers();
-    try {
-      const { agentManager, agentStorage } = createTestDeps();
-      let finishPlayback!: () => void;
-      const playback = new Promise<void>((resolve) => {
-        finishPlayback = resolve;
-      });
-      const server = await createAgentMcpServer({
-        agentManager,
-        agentStorage,
-        providerSnapshotManager: createOpenCodeManager().manager,
-        callerAgentId: "voice-agent-long",
-        enableVoiceTools: true,
-        resolveSpeakHandler: () => () => playback,
-        logger,
-      });
-      const client = await connectInMemoryMcpClient(server);
-
-      const outcome = client
-        .callTool({ name: "speak", arguments: { text: "A long reply." } }, undefined, {
-          timeout: 60_000,
-          resetTimeoutOnProgress: true,
-          onprogress: () => {},
-        })
-        .then(
-          (result) => ({ result }),
-          (error: unknown) => ({ error }),
-        );
-
-      await vi.advanceTimersByTimeAsync(150_000);
-      finishPlayback();
-      await vi.advanceTimersByTimeAsync(0);
-
-      const settled = await outcome;
-      expect(settled).toEqual({
-        result: expect.objectContaining({ structuredContent: { ok: true } }),
-      });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("fails when no speak handler exists", async () => {
-    const { agentManager, agentStorage } = createTestDeps();
-    const server = await createAgentMcpServer({
-      agentManager,
-      agentStorage,
-      providerSnapshotManager: createOpenCodeManager().manager,
-      callerAgentId: "voice-agent-2",
-      enableVoiceTools: true,
-      resolveSpeakHandler: () => null,
-      logger,
-    });
-    const tool = registeredTool(server, "speak");
-    await expect(tool.handler({ text: "Hello." })).rejects.toThrow(
-      "No speak handler registered for your session",
-    );
-  });
-
-  it("does not register speak tool unless voice tools are enabled", async () => {
-    const { agentManager, agentStorage } = createTestDeps();
-    const server = await createAgentMcpServer({
-      agentManager,
-      agentStorage,
-      providerSnapshotManager: createOpenCodeManager().manager,
-      callerAgentId: "agent-no-voice",
-      logger,
-    });
-    const tool = lookupTool(server, "speak");
-    expect(tool).toBeUndefined();
   });
 });
 

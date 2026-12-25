@@ -20,8 +20,6 @@ import {
   MutableDaemonConfigPatchSchema,
 } from "@getpaseo/protocol/messages";
 import type { AgentSkillSelection } from "@getpaseo/protocol/messages";
-import type { SpeechSettingsPatch } from "@getpaseo/protocol/speech/rpc-schemas";
-import { mergeSpeechSettingsPatch, type SpeechSettingsOwner } from "./speech/speech-settings.js";
 import { resolveDaemonToolsFromMutableConfig } from "./tools-config.js";
 
 export type { MutableDaemonConfig, MutableDaemonConfigPatch } from "@getpaseo/protocol/messages";
@@ -60,10 +58,7 @@ interface SupportedMutableConfigPatch {
   skills?: MutableDaemonConfig["skills"];
   pluginsEnabled?: boolean;
   plugins?: MutableDaemonConfig["plugins"];
-  features?: SpeechSettingsPatch;
 }
-
-const SPEECH_PERSISTED_PATHS = ["features.dictation", "features.voiceMode"];
 
 interface LoggerLike {
   child(bindings: Record<string, unknown>): LoggerLike;
@@ -552,7 +547,6 @@ function pickSupportedPatchFields(patch: MutableDaemonConfigPatch): SupportedMut
     ...(patch.agentProfiles !== undefined ? { agentProfiles: patch.agentProfiles } : {}),
     ...(patch.pluginsEnabled !== undefined ? { pluginsEnabled: patch.pluginsEnabled } : {}),
     ...(patch.plugins !== undefined ? { plugins: patch.plugins } : {}),
-    ...(patch.features !== undefined ? { features: patch.features } : {}),
   };
 }
 
@@ -619,7 +613,6 @@ export class DaemonConfigStore {
   private readonly relayEnabledMutable: boolean;
   private readonly reloadSource: DaemonConfigReloadSource | undefined;
   private readonly startupPersisted: PersistedConfig;
-  private readonly speechOwner: SpeechSettingsOwner | undefined;
   private passwordOwner?: DaemonPasswordReloadOwner;
   private listeners?: ReturnType<typeof createDaemonListeners>;
   private lastKnownPersisted: PersistedConfig;
@@ -632,20 +625,17 @@ export class DaemonConfigStore {
       relayEnabledMutable?: boolean;
       reloadSource?: DaemonConfigReloadSource;
       startupPersisted?: PersistedConfig;
-      speech?: SpeechSettingsOwner;
     } = {},
   ) {
     this.paseoHome = paseoHome;
     this.logger = getLogger(logger);
     this.relayEnabledMutable = options.relayEnabledMutable ?? true;
     this.reloadSource = options.reloadSource;
-    this.speechOwner = options.speech;
     this.startupPersisted = options.startupPersisted ?? loadPersistedConfig(paseoHome, this.logger);
     this.lastKnownPersisted = this.startupPersisted;
     this.current = MutableDaemonConfigSchema.parse({
       ...foldConfigProfiles({ config: initial, providers: initial.providers, source: "stored" }),
       relay: initial.relay ?? { enabled: true },
-      ...this.readSpeech(this.startupPersisted),
     });
   }
 
@@ -694,14 +684,13 @@ export class DaemonConfigStore {
     removedProviders: readonly string[];
   }): MutableDaemonConfig {
     const { parsedPatch, patch, removedProviders } = input;
-    const { features: speechPatch, providers: providersPatch, ...configPatch } = patch;
+    const { providers: providersPatch, ...configPatch } = patch;
     const merged = deepMerge(this.current, configPatch);
     if (providersPatch !== undefined) {
       merged.providers = mergePatchedProviderOverrides(this.current.providers, providersPatch);
     }
     merged.providers = withNormalizedProvidersShownModels(merged.providers);
     syncToolsConfigOnMerged(merged, this.current, patch);
-    if (speechPatch !== undefined) Object.assign(merged, this.readPatchedSpeech(speechPatch));
     if (parsedPatch.skills?.selection !== undefined) {
       merged.skills = { selection: parsedPatch.skills.selection };
     }
@@ -733,17 +722,11 @@ export class DaemonConfigStore {
 
     const configChanged = !isEqualValue(this.current, next);
 
-    // A replaced API key leaves the speech view unchanged, so a speech patch always persists.
     // Profiles held folded in memory may still be on disk with `featureValues`; saving them writes `options`.
     const profilesStaleOnDisk =
       patch.agentProfiles !== undefined &&
       !isEqualValue(patch.agentProfiles, this.lastKnownPersisted.daemon?.agentProfiles);
-    if (
-      !configChanged &&
-      removedProviders.length === 0 &&
-      patch.features === undefined &&
-      !profilesStaleOnDisk
-    ) {
+    if (!configChanged && removedProviders.length === 0 && !profilesStaleOnDisk) {
       return this.current;
     }
 
@@ -751,7 +734,6 @@ export class DaemonConfigStore {
       patch,
       removedProviders,
     );
-    const speechChanged = this.speechPersistedChanged(this.lastKnownPersisted, knownNext);
     if (configChanged) {
       try {
         this.applyReplacement(next, { removedProviders });
@@ -761,30 +743,8 @@ export class DaemonConfigStore {
       }
     }
     this.lastKnownPersisted = knownNext;
-    if (speechChanged) this.speechOwner?.apply(knownNext);
 
     return this.current;
-  }
-
-  private readSpeech(
-    persisted: PersistedConfig,
-  ): Pick<MutableDaemonConfig, "features" | "envOverrides"> {
-    return this.speechOwner ? this.speechOwner.read(persisted) : {};
-  }
-
-  private readPatchedSpeech(
-    speechPatch: SpeechSettingsPatch,
-  ): Pick<MutableDaemonConfig, "features" | "envOverrides"> {
-    if (!this.speechOwner) {
-      throw new Error("Speech settings are unavailable for this daemon instance");
-    }
-    return this.speechOwner.read(mergeSpeechSettingsPatch(this.lastKnownPersisted, speechPatch));
-  }
-
-  private speechPersistedChanged(previous: PersistedConfig, next: PersistedConfig): boolean {
-    return diffPaths(previous, next).some((path) =>
-      SPEECH_PERSISTED_PATHS.some((owner) => pathBelongsTo(path, owner)),
-    );
   }
 
   public attachListeners(listeners: ReturnType<typeof createDaemonListeners>) {
@@ -856,7 +816,6 @@ export class DaemonConfigStore {
         source: "stored",
       }),
       plugins: this.current.plugins,
-      ...this.readSpeech(persisted),
     });
     assertPluginsDisableAllowed(desired);
     const changedSinceLastApply = diffPaths(this.lastKnownPersisted, persisted);
@@ -901,8 +860,6 @@ export class DaemonConfigStore {
         if (this.passwordOwner && pathBelongsTo(path, "daemon.auth.password")) return false;
         if (path === "$schema" || path === "version") return false;
         if (RELOADABLE_PATHS.some((owner) => pathBelongsTo(path, owner))) return false;
-        if (this.speechOwner && SPEECH_PERSISTED_PATHS.some((owner) => pathBelongsTo(path, owner)))
-          return false;
         return !resolved.overrideControlledPaths.some((owner) => pathBelongsTo(path, owner));
       }),
       [],
@@ -916,18 +873,8 @@ export class DaemonConfigStore {
     const removedProviders = Object.keys(this.current.providers).filter(
       (provider) => !(provider in desired.providers),
     );
-    const speechChanged = this.speechPersistedChanged(this.lastKnownPersisted, persisted);
     this.applyReplacement(desired, { removedProviders });
     this.lastKnownPersisted = persisted;
-    if (speechChanged && this.speechOwner) {
-      this.speechOwner.apply(persisted);
-      appliedPaths.push(
-        ...SPEECH_PERSISTED_PATHS.filter((owner) =>
-          changedSinceLastApply.some((path) => pathBelongsTo(path, owner)),
-        ),
-      );
-    }
-
     return {
       appliedPaths: [...appliedPaths].sort(),
       restartRequiredPaths,
@@ -1123,11 +1070,8 @@ function mergeMutablePatchIntoPersistedConfig(params: {
   const { persisted, patch, removeProviders, persistRelayEnabled, pluginsBeforePatch } = params;
   const daemon = mergeMutableDaemonPatch(persisted.daemon, patch, persistRelayEnabled);
   const agents = mergeMutableAgentPatch(persisted.agents, patch, removeProviders);
-  const withSpeech = patch.features
-    ? mergeSpeechSettingsPatch(persisted, patch.features)
-    : persisted;
   return {
-    ...withSpeech,
+    ...persisted,
     ...(patch.pluginsEnabled !== undefined ? { pluginsEnabled: patch.pluginsEnabled } : {}),
     ...(patch.plugins !== undefined
       ? {
